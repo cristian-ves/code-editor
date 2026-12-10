@@ -1,0 +1,23 @@
+package modelos.animales;
+import utilidades.*;
+import modelos.seres.Animal;
+public class A extends B {
+  String nombre; protected int edad; private double d;
+  public A(String n) { nombre = n; this.edad = 0; super(); }
+  public A() { }
+  @Override public void imprimir() { println("a" + nombre); print("b"); readln(); }
+  int m(int[] v, Persona p) {
+    int a = 10; a++; a += 3; a -= 2; a *= 2;
+    boolean x = (a > 5 && a < 10) || !(a == 10);
+    String s = (a >= 18) ? "si" : "no";
+    int[] n = {10, 20}; String[] ns = {"a"}; int[][] mm = new int[3][3];
+    char c = 'A'; Persona q; q = new Persona("x", 20);
+    if (p == null) print("n"); else if (a == 1) { } else a = p.obtenerEdad();
+    switch (a) { case 1: break; case 2: println("2"); default: break; }
+    for (int i = 0; i < 5; i++) { continue; }
+    for ( ; ; ) { break; }
+    while (a < 3) a++;
+    do { a++; } while (a < 5);
+    return a % 2;
+  }
+}

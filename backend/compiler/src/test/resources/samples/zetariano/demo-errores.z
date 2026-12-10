@@ -1,0 +1,17 @@
+public class Cuenta {
+  private int saldo;
+  private int saldo;
+  public void depositar(int monto) {
+    String texto = monto;
+    saldo = "cien";
+    total = 5;
+    boolean b = true + 1;
+    if (saldo) {
+      println("hay saldo");
+    }
+    while (monto - 1) {
+      monto--;
+    }
+    this.retirar(monto);
+  }
+}
