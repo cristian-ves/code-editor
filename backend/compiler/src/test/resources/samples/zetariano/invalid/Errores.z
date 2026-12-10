@@ -1,0 +1,7 @@
+public class Errores {
+  int a;
+  void m() {
+    int b = a # 2;
+    a = ;
+  }
+}

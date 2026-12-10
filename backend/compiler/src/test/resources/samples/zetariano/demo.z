@@ -1,0 +1,62 @@
+package escuela.modelos;
+import escuela.base.Ser;
+import utilidades.*;
+
+public class Estudiante extends Ser {
+  private String nombre;
+  private int edad;
+  protected double[] notas;
+  int creditos;
+
+  public Estudiante(String nombre, int edad) {
+    super();
+    this.nombre = nombre;
+    this.edad = edad;
+    notas = new double[3];
+    creditos = 0;
+  }
+
+  public Estudiante() {
+    this("Anonimo", 0);
+  }
+
+  public double promedio() {
+    double suma = 0.0;
+    for (int i = 0; i < 3; i++) {
+      suma += notas[i];
+    }
+    return suma / 3;
+  }
+
+  public String clasificar() {
+    double p = promedio();
+    if (p >= 90.0) {
+      return "excelente";
+    } else if (p >= 61) {
+      return "aprobado";
+    } else {
+      return "reprobado";
+    }
+  }
+
+  @Override
+  public String toString() {
+    String estado = edad >= 18 ? "adulto" : "menor";
+    return nombre + " (" + estado + ")";
+  }
+
+  public void inscribir(int cursos) {
+    int restantes = cursos;
+    while (restantes > 0) {
+      creditos += 5;
+      restantes--;
+    }
+    switch (creditos) {
+      case 0: println("sin cursos"); break;
+      default: println("creditos: " + creditos);
+    }
+    int nota = (int) promedio();
+    Estudiante otro = new Estudiante("Luis", 20);
+    print(otro.clasificar(), nota);
+  }
+}
