@@ -2,6 +2,7 @@ package com.cunoc.contactoalien.compiler.cli;
 
 import com.cunoc.contactoalien.compiler.ast.render.AstRenderer;
 import com.cunoc.contactoalien.compiler.common.CompilerError;
+import com.cunoc.contactoalien.compiler.ir.Quadruple;
 import com.cunoc.contactoalien.compiler.pipeline.CompilationResult;
 import com.cunoc.contactoalien.compiler.pipeline.Compiler;
 import com.cunoc.contactoalien.compiler.syntax.Language;
@@ -86,7 +87,7 @@ public final class Main {
         }
 
         CompilationResult compilation = Compiler.compile(source, language.get(),
-                file.toAbsolutePath().getParent());
+                new DiskImportResolver(file.toAbsolutePath().getParent()));
         ParseResult result = compilation.parse();
         if (result.hasErrors()) {
             printErrors(compilation, err);
@@ -107,12 +108,16 @@ public final class Main {
             out.println("=== Tabla de tipos ===");
             out.print(compilation.types().toText());
             out.println();
-            writePng(compilation, file, out, err);
             if (compilation.hasErrors()) {
                 out.println();
                 printErrors(compilation, err);
                 return EXIT_ERRORS;
             }
+            out.println("=== Cuartetas ===");
+            out.print(Quadruple.toText(compilation.quadruples()));
+            out.println();
+            out.println("=== Código de tres direcciones ===");
+            out.print(compilation.threeAddressCode());
             out.println();
         }
         out.println("Análisis correcto (" + language.get().displayName() + "): " + file.getFileName());
@@ -125,37 +130,6 @@ public final class Main {
         }
         int count = compilation.errors().size();
         err.println(count == 1 ? "1 error." : count + " errores.");
-    }
-
-    /** Writes ast-<file>.png (e.g. ast-demo.y.png) to the desktop (or to the directory in the "compiler.png.dir" property). */
-    private static void writePng(CompilationResult compilation, Path file, PrintStream out, PrintStream err) {
-        // Keeps the extension (ast-demo.z.png) so files of different languages do not overwrite each other.
-        Path png = pngDirectory().resolve("ast-" + file.getFileName() + ".png");
-        try {
-            AstRenderer.toPng(compilation.ast(), png);
-            out.println("PNG del AST: " + png);
-        } catch (IOException e) {
-            err.println("Aviso: no se pudo generar el PNG del AST (" + e.getMessage() + ")");
-        }
-    }
-
-    private static Path pngDirectory() {
-        String override = System.getProperty("compiler.png.dir");
-        if (override != null && !override.isBlank()) {
-            return Path.of(override);
-        }
-        try {
-            Process process = new ProcessBuilder("xdg-user-dir", "DESKTOP").redirectErrorStream(true).start();
-            String dir = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
-            if (process.waitFor() == 0 && !dir.isEmpty() && Files.isDirectory(Path.of(dir))) {
-                return Path.of(dir);
-            }
-        } catch (IOException e) {
-            // xdg-user-dir is not available: fall back to ~/Desktop.
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-        return Path.of(System.getProperty("user.home"), "Desktop");
     }
 
     private static int usage(PrintStream err, String problem) {

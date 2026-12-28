@@ -45,7 +45,8 @@ public final class SourceParser {
                 errors.errors());
     }
 
-    private static Lexer createLexer(Language language, CharStream input) {
+    /** The generated lexer of {@code language} (the Y lexer also produces INDENT and DEDENT). */
+    static Lexer createLexer(Language language, CharStream input) {
         return switch (language) {
             case Y -> new YLexer(input);
             case ZETARIANO -> new ZetarianoLexer(input);

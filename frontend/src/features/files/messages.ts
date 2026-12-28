@@ -19,6 +19,7 @@ export const MSG = {
   loading: 'Cargando archivos',
   loadFailed: 'No se pudieron cargar los archivos.',
   savedBrowser: 'Guardado en este navegador',
+  unsavedCount: (n: number) => (n === 1 ? '1 archivo sin guardar' : `${n} archivos sin guardar`),
   fileCount: (n: number) => `${n} ${n === 1 ? 'archivo' : 'archivos'}`,
 
   menu: {
@@ -50,6 +51,7 @@ export const MSG = {
   renamed: (name: string) => `Renombrado a ${name}`,
   moved: (name: string, where: string) => `Se movió ${name} a ${where}`,
   deleted: (name: string) => `Se eliminó ${name}`,
+  saved: (name: string) => `Se guardó ${name}`,
   downloaded: (name: string) => `Se descargó ${name}`,
   opened: (count: number, left: number) =>
     (count === 1 ? 'Se abrió 1 archivo' : `Se abrieron ${count} archivos`) +

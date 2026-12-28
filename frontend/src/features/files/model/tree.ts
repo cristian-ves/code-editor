@@ -28,6 +28,16 @@ export function pathOf(nodes: readonly FileNode[], id: NodeId): string {
   return parts.join('/')
 }
 
+/** The node at a path from the workspace root ("carpeta/archivo.y"), or null. */
+export function findByPath(nodes: readonly FileNode[], path: string): FileNode | null {
+  let current: FileNode | null = null
+  for (const part of path.split('/').filter(Boolean)) {
+    current = findChildByName(nodes, current?.id ?? null, part)
+    if (!current) return null
+  }
+  return current
+}
+
 /** True when id is ancestorId itself or lies somewhere below it. */
 export function isSameOrInside(nodes: readonly FileNode[], id: NodeId | null, ancestorId: NodeId): boolean {
   let current = id === null ? null : findNode(nodes, id)
@@ -54,14 +64,21 @@ export function targetFolderOf(nodes: readonly FileNode[], id: NodeId | null): N
   return node.kind === 'folder' ? node.id : node.parentId
 }
 
-/** Every file under folderId (null = whole workspace), with paths relative to that folder. */
-export function filesUnder(nodes: readonly FileNode[], folderId: NodeId | null): ImportedFile[] {
+/**
+ * Every file under folderId (null = whole workspace), with paths relative to that folder. A file with an entry in
+ * drafts gives that text instead of its saved content.
+ */
+export function filesUnder(
+  nodes: readonly FileNode[],
+  folderId: NodeId | null,
+  drafts: Readonly<Record<NodeId, string>> = {},
+): ImportedFile[] {
   const result: ImportedFile[] = []
   const walk = (parentId: NodeId | null, prefix: string): void => {
     for (const child of childrenOf(nodes, parentId)) {
       const path = prefix ? `${prefix}/${child.name}` : child.name
       if (child.kind === 'folder') walk(child.id, path)
-      else result.push({ path, content: child.content })
+      else result.push({ path, content: drafts[child.id] ?? child.content })
     }
   }
   walk(folderId, '')

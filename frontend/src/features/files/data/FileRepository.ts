@@ -18,6 +18,8 @@ export interface FileRepository {
   rename(id: NodeId, name: string): Promise<void>
   move(id: NodeId, targetId: NodeId | null): Promise<void>
   remove(id: NodeId): Promise<void>
+  /** Replaces the content of a file. */
+  saveContent(id: NodeId, content: string): Promise<void>
   /** Adds the files under parentId, creating folders and overwriting same-path files. */
   importFiles(parentId: NodeId | null, files: readonly ImportedFile[]): Promise<ImportResult>
   /** Drops the whole workspace and keeps only these files. */

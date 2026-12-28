@@ -1,15 +1,18 @@
 import { ChevronRight } from 'lucide-react'
+import { RunButton } from '../features/execution/ui/RunButton'
 import { MSG } from '../features/files/messages'
 import { languageOf } from '../features/files/model/language'
 import { findNode, pathOf } from '../features/files/model/tree'
 import { useFiles } from '../features/files/state/filesContext'
+import { useRunSelected } from './useRunSelected'
 
-/** Brand and the path of the selected file or folder. */
+/** Brand, the path of the selected file or folder, and the run button. */
 export function TopBar() {
   const { state } = useFiles()
   const node = state.selectedId === null ? null : findNode(state.nodes, state.selectedId)
   const parts = node ? pathOf(state.nodes, node.id).split('/') : []
   const language = node?.kind === 'file' ? languageOf(node.name) : null
+  const { fileName, run } = useRunSelected()
 
   return (
     <header className="appbar">
@@ -30,6 +33,7 @@ export function TopBar() {
         </div>
       )}
       <span className="sp" />
+      <RunButton fileName={fileName} onRun={run} />
     </header>
   )
 }

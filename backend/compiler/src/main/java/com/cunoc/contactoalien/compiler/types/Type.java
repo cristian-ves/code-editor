@@ -1,6 +1,9 @@
 package com.cunoc.contactoalien.compiler.types;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -43,15 +46,48 @@ public sealed interface Type {
         }
     }
 
-    /** Array of {@code base} with {@code dimensions} dimensions (sizes are not part of the type). */
-    record ArrayType(Type base, int dimensions) implements Type {
+    /**
+     * Array of {@code base} with {@code dimensions} dimensions. {@code sizes} has the size of each dimension, or
+     * {@link #UNKNOWN_SIZE}; it only serves to check constant indexes and is not part of the type's identity.
+     */
+    record ArrayType(Type base, int dimensions, List<Integer> sizes) implements Type {
+        public static final int UNKNOWN_SIZE = -1;
+
+        public ArrayType {
+            sizes = List.copyOf(sizes);
+        }
+
+        /** An array whose sizes are unknown. */
+        public ArrayType(Type base, int dimensions) {
+            this(base, dimensions, Collections.nCopies(dimensions, UNKNOWN_SIZE));
+        }
+
+        /** The same type with the given sizes for its first dimensions; the others are unknown. */
+        public ArrayType withSizes(List<Integer> known) {
+            List<Integer> all = new ArrayList<>(Collections.nCopies(dimensions, UNKNOWN_SIZE));
+            for (int i = 0; i < Math.min(dimensions, known.size()); i++) {
+                all.set(i, known.get(i));
+            }
+            return new ArrayType(base, dimensions, all);
+        }
+
         public String name() {
             return base.name() + "[]".repeat(dimensions);
         }
 
         /** Type after one index: one dimension less, or the base type. */
         public Type element() {
-            return dimensions == 1 ? base : new ArrayType(base, dimensions - 1);
+            return dimensions == 1 ? base : new ArrayType(base, dimensions - 1, sizes.subList(1, dimensions));
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof ArrayType other && other.base.equals(base) && other.dimensions == dimensions;
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * base.hashCode() + dimensions;
         }
 
         @Override
@@ -119,6 +155,10 @@ public sealed interface Type {
         private final Map<String, Type> attributes = new LinkedHashMap<>();
         /** Method name → return type (overloads share the first return type). */
         private final Map<String, Type> methods = new LinkedHashMap<>();
+        /** Method name → every overload declared in this class, in source order. */
+        private final Map<String, List<Signature>> overloads = new LinkedHashMap<>();
+        /** Constructors declared in this class, in source order. */
+        private final List<Signature> constructors = new ArrayList<>();
 
         public ClassType(String name, boolean external) {
             this.name = name;
@@ -149,22 +189,28 @@ public sealed interface Type {
             return methods;
         }
 
+        /** Adds a method overload; the first overload of a name also sets its entry in {@link #methods()}. */
+        public void addMethod(String member, Signature signature) {
+            methods.putIfAbsent(member, signature.returns());
+            overloads.computeIfAbsent(member, key -> new ArrayList<>()).add(signature);
+        }
+
+        /** Overloads declared in this class only (not inherited). */
+        public List<Signature> overloads(String member) {
+            return overloads.getOrDefault(member, List.of());
+        }
+
+        public List<Signature> constructors() {
+            return constructors;
+        }
+
         /** Attribute type, searching superclasses; ERROR if an external class hides it; null if missing. */
         public Type lookupAttribute(String member) {
-            return lookup(member, true);
-        }
-
-        /** Method return type, searching superclasses; ERROR if an external class hides it; null if missing. */
-        public Type lookupMethod(String member) {
-            return lookup(member, false);
-        }
-
-        private Type lookup(String member, boolean attribute) {
             for (ClassType c = this; c != null; c = c.superclass) {
                 if (c.external) {
                     return ERROR;
                 }
-                Type found = (attribute ? c.attributes : c.methods).get(member);
+                Type found = c.attributes.get(member);
                 if (found != null) {
                     return found;
                 }

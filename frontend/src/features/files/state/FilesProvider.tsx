@@ -14,9 +14,11 @@ export function FilesProvider({ repository, children }: { repository: FileReposi
   const [state, dispatch] = useReducer(filesReducer, initialFilesState)
   // Actions read the latest nodes without being recreated on every change.
   const nodesRef = useRef(state.nodes)
+  const draftsRef = useRef(state.drafts)
   useEffect(() => {
     nodesRef.current = state.nodes
-  }, [state.nodes])
+    draftsRef.current = state.drafts
+  }, [state.nodes, state.drafts])
 
   const notify = useCallback((message: string, tone: ToastTone = 'ok') => dispatch({ type: 'toast', message, tone }), [])
 
@@ -72,6 +74,7 @@ export function FilesProvider({ repository, children }: { repository: FileReposi
       cancelEdit: () => dispatch({ type: 'edit', edit: null }),
       openDialog: (dialog) => dispatch({ type: 'dialog', dialog }),
       closeDialog: () => dispatch({ type: 'dialog', dialog: null }),
+      notify,
       dismissToast: () => dispatch({ type: 'dismissToast' }),
 
       create: (kind, parentId, name) =>
@@ -128,6 +131,18 @@ export function FilesProvider({ repository, children }: { repository: FileReposi
       },
 
       replaceWorkspace,
+
+      setDraft: (id, content) => dispatch({ type: 'draft', id, content }),
+
+      // The reload after saving drops the draft, since it now matches the saved content.
+      saveFile: async (id) => {
+        const content = draftsRef.current[id]
+        if (content === undefined) return
+        await run(async () => {
+          await repository.saveContent(id, content)
+          return MSG.saved(nameOf(id))
+        })
+      },
 
       download: async (id) => {
         const node = id === null ? null : findNode(nodesRef.current, id)

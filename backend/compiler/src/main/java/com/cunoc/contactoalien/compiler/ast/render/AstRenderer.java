@@ -3,28 +3,31 @@ package com.cunoc.contactoalien.compiler.ast.render;
 import com.cunoc.contactoalien.compiler.ast.AstVisitor;
 import com.cunoc.contactoalien.compiler.ast.Node;
 import com.cunoc.contactoalien.compiler.ast.Node.*;
-import java.io.IOException;
-import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
-/** Renders an AST as indented text, as Graphviz DOT, and as PNG through the {@code dot} command. */
+/** Renders an AST as a display tree, as indented text and as Graphviz DOT (drawn by the client). */
 public final class AstRenderer {
 
     /** Display tree: a Spanish label and its children. */
-    private record View(String label, List<View> children) {
+    public record View(String label, List<View> children) {
+
+        public View {
+            children = List.copyOf(children);
+        }
     }
 
     private AstRenderer() {
     }
 
+    /** The tree that the text and the DOT show, with Spanish labels. */
+    public static View toView(Node root) {
+        return root.accept(new ViewBuilder());
+    }
+
     public static String toText(Node root) {
         StringBuilder out = new StringBuilder();
-        appendText(root.accept(new ViewBuilder()), 0, out);
+        appendText(toView(root), 0, out);
         return out.toString();
     }
 
@@ -32,40 +35,9 @@ public final class AstRenderer {
         StringBuilder out = new StringBuilder();
         out.append("digraph AST {\n");
         out.append("  node [shape=box, style=\"rounded,filled\", fillcolor=\"#eef3fb\", fontname=\"Helvetica\"];\n");
-        appendDot(root.accept(new ViewBuilder()), new int[] {0}, out);
+        appendDot(toView(root), new int[] {0}, out);
         out.append("}\n");
         return out.toString();
-    }
-
-    /**
-     * Writes {@code file} as PNG by piping the DOT to the {@code dot} command.
-     *
-     * @throws IOException if {@code dot} is not available or fails
-     */
-    public static void toPng(Node root, Path file) throws IOException {
-        Path parent = file.toAbsolutePath().getParent();
-        if (parent != null) {
-            Files.createDirectories(parent);
-        }
-        Process process = new ProcessBuilder("dot", "-Tpng", "-o", file.toString())
-                .redirectErrorStream(true)
-                .start();
-        try (OutputStream in = process.getOutputStream()) {
-            in.write(toDot(root).getBytes(StandardCharsets.UTF_8));
-        }
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        try {
-            if (!process.waitFor(30, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
-                throw new IOException("dot no terminó a tiempo");
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IOException("Interrumpido esperando a dot", e);
-        }
-        if (process.exitValue() != 0) {
-            throw new IOException("dot terminó con código " + process.exitValue() + ": " + output.strip());
-        }
     }
 
     private static void appendText(View view, int depth, StringBuilder out) {

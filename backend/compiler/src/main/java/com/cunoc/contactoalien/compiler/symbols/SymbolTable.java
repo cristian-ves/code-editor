@@ -13,6 +13,7 @@ public class SymbolTable {
     private final List<Symbol> all = new ArrayList<>();
     private Scope current = global;
 
+
     public Scope current() {
         return current;
     }

@@ -1,9 +1,10 @@
-import { createNode, importFiles, moveNode, removeNode, renameNode } from '../model/operations'
+import { createNode, importFiles, moveNode, removeNode, renameNode, saveContent } from '../model/operations'
 import type { FileNode, IdFactory, ImportedFile, NodeId } from '../model/types'
 import type { FileRepository, ImportResult } from './FileRepository'
 import { SAMPLE_FILES } from './sampleFiles'
 
-const STORAGE_KEY = 'contacto-alien.files.v1'
+// v2 brought new sample files; data saved under v1 stays where it is.
+const STORAGE_KEY = 'contacto-alien.files.v2'
 
 function isNode(value: unknown): value is FileNode {
   if (typeof value !== 'object' || value === null) return false
@@ -48,6 +49,10 @@ export class LocalFileRepository implements FileRepository {
 
   async remove(id: NodeId): Promise<void> {
     this.write(removeNode(this.read(), id))
+  }
+
+  async saveContent(id: NodeId, content: string): Promise<void> {
+    this.write(saveContent(this.read(), id, content))
   }
 
   async importFiles(parentId: NodeId | null, files: readonly ImportedFile[]): Promise<ImportResult> {

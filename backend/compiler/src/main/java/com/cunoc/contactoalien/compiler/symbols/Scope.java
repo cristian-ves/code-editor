@@ -29,9 +29,6 @@ public class Scope {
         return symbols.putIfAbsent(symbol.name(), symbol) == null;
     }
 
-    public Optional<Symbol> lookupLocal(String name) {
-        return Optional.ofNullable(symbols.get(name));
-    }
 
     /** Looks the name up here and then in the enclosing scopes. */
     public Optional<Symbol> lookup(String name) {

@@ -32,6 +32,13 @@ export function moveNode(nodes: readonly FileNode[], id: NodeId, targetId: NodeI
   return nodes.map((item) => (item.id === id ? { ...item, parentId: targetId } : item))
 }
 
+/** Replaces the content of a file. */
+export function saveContent(nodes: readonly FileNode[], id: NodeId, content: string): FileNode[] {
+  const node = findNode(nodes, id)
+  if (node?.kind !== 'file') throw new FileRuleError('notFound')
+  return nodes.map((item) => (item.id === id ? { ...node, content } : item))
+}
+
 /** Removes the node and, for a folder, everything inside it. */
 export function removeNode(nodes: readonly FileNode[], id: NodeId): FileNode[] {
   if (!findNode(nodes, id)) throw new FileRuleError('notFound')

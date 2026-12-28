@@ -1,0 +1,82 @@
+// Shapes of POST /api/compile. Field names follow the API; labels inside them come already in Spanish.
+
+export interface SourceFile {
+  readonly path: string
+  readonly content: string
+}
+
+export interface CompileRequest {
+  /** Path of the file to run; it must be one of files. */
+  readonly entry: string
+  /** Every file of the workspace, so the compiler can resolve Pig imports. */
+  readonly files: readonly SourceFile[]
+}
+
+/** Result of POST /api/diagnostics: only the errors, for marking the editor while the user types. */
+export interface DiagnosticsResponse {
+  readonly errors: readonly CompileError[]
+}
+
+export interface CompileError {
+  readonly phase: string
+  readonly message: string
+  readonly line: number
+  readonly column: number
+  /** Workspace path of the imported file that has the error; empty for the file that was compiled. */
+  readonly file: string
+}
+
+export interface AstNode {
+  readonly label: string
+  readonly children: readonly AstNode[]
+}
+
+export interface SymbolRow {
+  readonly name: string
+  readonly category: string
+  readonly type: string
+  readonly scope: string
+  readonly line: number
+  readonly column: number
+}
+
+export interface TypeRow {
+  readonly name: string
+  readonly category: string
+  readonly detail: string
+}
+
+/** A three-address instruction; unused fields are empty strings. */
+export interface QuadrupleRow {
+  readonly index: number
+  readonly op: string
+  readonly arg1: string
+  readonly arg2: string
+  readonly result: string
+}
+
+/**
+ * ast, astDot, symbols and types are null after lexical or syntax errors. astDot is the tree in Graphviz DOT.
+ * quadruples and threeAddressCode are empty after any error.
+ */
+export interface CompileResponse {
+  readonly language: string
+  readonly success: boolean
+  readonly errors: readonly CompileError[]
+  readonly ast: AstNode | null
+  readonly astDot: string | null
+  readonly symbols: readonly SymbolRow[] | null
+  readonly types: readonly TypeRow[] | null
+  readonly quadruples: readonly QuadrupleRow[]
+  readonly threeAddressCode: string
+}
+
+export type ResultTab = 'ast' | 'symbols' | 'types' | 'quadruples' | 'code' | 'errors'
+
+/** Errors of one file: from the last run, or from the validation that runs while the user types. */
+export interface LiveErrors {
+  readonly entry: string
+  readonly errors: readonly CompileError[]
+  /** checking: a validation is on its way (errors are the previous ones); failed: the server did not answer. */
+  readonly status: 'checking' | 'done' | 'failed'
+}

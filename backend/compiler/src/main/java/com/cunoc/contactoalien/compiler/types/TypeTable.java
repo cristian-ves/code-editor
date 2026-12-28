@@ -3,6 +3,7 @@ package com.cunoc.contactoalien.compiler.types;
 import com.cunoc.contactoalien.compiler.ast.Node.Binary;
 import com.cunoc.contactoalien.compiler.ast.Node.Unary;
 import com.cunoc.contactoalien.compiler.common.TextTable;
+import com.cunoc.contactoalien.compiler.types.Type.ArrayType;
 import com.cunoc.contactoalien.compiler.types.Type.ClassType;
 import com.cunoc.contactoalien.compiler.types.Type.StructType;
 import java.util.ArrayList;
@@ -14,7 +15,7 @@ import java.util.Optional;
 /**
  * Known types (primitives, structs and classes) and the result type of every operator, for the three languages.
  * The type names of each language point to the same internal type ({@code entero} = {@code int} = {@code numerus}).
- *
+ *  
  * <p>PENDIENTE: the operator and assignment rules below are provisional and must be checked against the
  * project statement (enunciado):
  * <ul>
@@ -26,6 +27,15 @@ import java.util.Optional;
  *   <li>assignment: same type, entero into flotante, null into a reference type, a subclass into its superclass;</li>
  *   <li>cast (Zetariano): only between entero, flotante and caracter;</li>
  *   <li>any other combination is an error.</li>
+ * </ul>
+ *
+ * <p>PENDIENTE: these semantic rules (in {@code SemanticAnalyzer}) are provisional as well:
+ * <ul>
+ *   <li>default constructor: a class that declares no constructor only accepts {@code new C()} without arguments;</li>
+ *   <li>partial initialization: a struct initializer { ... } may have fewer elements than the struct has fields
+ *       (never more), and an array initializer fewer elements than its declared size;</li>
+ *   <li>reading: a bare {@code leer()}, {@code readln()} or Pig {@code <<} can fill any primitive (entero, flotante,
+ *       cadena, caracter, bool), but never an array, a struct or a class; inside an expression it is a cadena.</li>
  * </ul>
  */
 public class TypeTable {
@@ -40,6 +50,14 @@ public class TypeTable {
         ALIASES.put(Type.CARACTER, List.of("caracter", "char", "littera"));
         ALIASES.put(Type.BOOL, List.of("bool", "boolean", "bool"));
         ALIASES.put(Type.VACIO, List.of("vacio", "void", "-"));
+    }
+
+    /** Name of a type as it is written in Zetariano, e.g. "int[]". */
+    public static String zetarianoName(Type type) {
+        if (type instanceof ArrayType array) {
+            return zetarianoName(array.base()) + "[]".repeat(array.dimensions());
+        }
+        return ALIASES.containsKey(type) ? ALIASES.get(type).get(1) : type.name();
     }
 
     private final Map<String, Type> types = new LinkedHashMap<>();
@@ -135,21 +153,34 @@ public class TypeTable {
         return convertible ? target : Type.ERROR;
     }
 
-    /** The table as text: nombre, categoría, detalle. */
-    public String toText() {
-        List<List<String>> rows = new ArrayList<>();
+    /** One row of the type table, in Spanish. */
+    public record Row(String name, String category, String detail) {
+    }
+
+    /** Every known type in registration order: primitives first, then structs and classes. */
+    public List<Row> rows() {
+        List<Row> rows = new ArrayList<>();
         for (Type t : types.values()) {
             if (t instanceof ClassType c) {
-                rows.add(List.of(c.name(), "clase", classDetail(c)));
+                rows.add(new Row(c.name(), "clase", classDetail(c)));
             } else if (t instanceof StructType s) {
                 List<String> fields = new ArrayList<>();
                 s.fields().forEach((name, type) -> fields.add(name + ": " + type.name()));
-                rows.add(List.of(s.name(), "estructura", fields.isEmpty() ? "sin campos" : String.join(", ", fields)));
+                rows.add(new Row(s.name(), "estructura", fields.isEmpty() ? "sin campos" : String.join(", ", fields)));
             } else {
                 List<String> names = ALIASES.get(t);
-                rows.add(List.of(t.name(), "primitivo",
+                rows.add(new Row(t.name(), "primitivo",
                         "Y: " + names.get(0) + ", Zetariano: " + names.get(1) + ", Pig: " + names.get(2)));
             }
+        }
+        return rows;
+    }
+
+    /** The table as text: nombre, categoría, detalle. */
+    public String toText() {
+        List<List<String>> rows = new ArrayList<>();
+        for (Row row : rows()) {
+            rows.add(List.of(row.name(), row.category(), row.detail()));
         }
         return TextTable.format(List.of("nombre", "categoría", "detalle"), rows);
     }

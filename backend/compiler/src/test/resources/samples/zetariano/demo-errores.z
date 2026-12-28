@@ -14,4 +14,40 @@ public class Cuenta {
     }
     this.retirar(monto);
   }
+  public Cuenta(int inicial) {
+    saldo = inicial;
+  }
+  public int consultar(int mes) {
+    return "sin datos";
+  }
+  public void cerrar() {
+    Cuenta otra = new Cuenta("cero");
+    this.depositar("cien");
+    int a = consultar(1, 2);
+    int b = consultar("enero");
+    Cuenta leida = readln();
+    switch (saldo) {
+      case "uno": continue;
+    }
+    break;
+    return 1;
+  }
+  public int vacio() {
+    return;
+  }
+  public int fueraDeRango() {
+    int[] notas = new int[3];
+    return notas[5];
+  }
+  public int sinRetorno(int a) {
+    if (a > 0) {
+      return a;
+    }
+  }
+  public void inalcanzable() {
+    while (true) {
+      break;
+      break;
+    }
+  }
 }
