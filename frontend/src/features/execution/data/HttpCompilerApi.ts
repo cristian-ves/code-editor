@@ -1,4 +1,4 @@
-import type { CompileRequest, CompileResponse, DiagnosticsResponse } from '../model/types'
+import type { CompileRequest, CompileResponse, DiagnosticsResponse, RunRequest, RunResponse } from '../model/types'
 import { CompileRequestError, CompilerUnavailableError, type CompilerApi } from './CompilerApi'
 
 /** Calls the compiler server. The URL is relative: in development Vite proxies /api to the server. */
@@ -12,6 +12,12 @@ export class HttpCompilerApi implements CompilerApi {
   async compile(request: CompileRequest): Promise<CompileResponse> {
     const body = await this.post('/compile', request)
     if (!isCompileResponse(body)) throw new CompilerUnavailableError('Unexpected compile response')
+    return body
+  }
+
+  async run(request: RunRequest): Promise<RunResponse> {
+    const body = await this.post('/run', request)
+    if (!isRunResponse(body)) throw new CompilerUnavailableError('Unexpected run response')
     return body
   }
 
@@ -48,8 +54,14 @@ function hasMessage(body: unknown): body is { message: string } {
 
 function isCompileResponse(body: unknown): body is CompileResponse {
   if (!hasErrors(body)) return false
-  const { quadruples, threeAddressCode } = body as { quadruples?: unknown; threeAddressCode?: unknown }
-  return Array.isArray(quadruples) && typeof threeAddressCode === 'string'
+  const { quadruples, cCode } = body as { quadruples?: unknown; cCode?: unknown }
+  return Array.isArray(quadruples) && typeof cCode === 'string'
+}
+
+function isRunResponse(body: unknown): body is RunResponse {
+  if (typeof body !== 'object' || body === null) return false
+  const { status, output } = body as { status?: unknown; output?: unknown }
+  return typeof status === 'string' && typeof output === 'string'
 }
 
 function hasErrors(body: unknown): body is DiagnosticsResponse {

@@ -1,12 +1,16 @@
 import { createContext, useContext } from 'react'
 import type { ToastData } from '../../../shared/ui/Toast'
-import type { CompileError, CompileResponse, LiveErrors, ResultTab, SourceFile } from '../model/types'
+import type { CompileError, CompileResponse, LiveErrors, ResultTab, RunResponse, SourceFile } from '../model/types'
 
 export interface ExecutionState {
   readonly status: 'idle' | 'running' | 'done'
   /** Path of the file the result belongs to. */
   readonly entry: string | null
   readonly result: CompileResponse | null
+  /** What the program printed in the last run; null while it runs or when it could not run. */
+  readonly execution: RunResponse | null
+  /** What the program will read, one value per line. */
+  readonly input: string
   /** The newest errors known: those of the last run, replaced by each validation while typing. */
   readonly live: LiveErrors | null
   readonly tab: ResultTab
@@ -14,10 +18,11 @@ export interface ExecutionState {
 }
 
 export interface ExecutionActions {
-  /** Compiles entry and shows the tree, the tables and the errors. */
+  /** Compiles entry and, if it is a .pig without errors, runs it and shows the console. */
   run(entry: string, files: readonly SourceFile[]): Promise<void>
   /** Asks only for the errors of entry; a newer call cancels the one still on its way. */
   validate(entry: string, files: readonly SourceFile[]): Promise<void>
+  setInput(input: string): void
   showTab(tab: ResultTab): void
   dismissToast(): void
 }

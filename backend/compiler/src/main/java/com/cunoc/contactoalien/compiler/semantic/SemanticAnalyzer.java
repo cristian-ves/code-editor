@@ -356,7 +356,7 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
                 } else {
                     error(c, "'" + c.name() + "' ya está declarado en este ámbito");
                 }
-            } else if (d instanceof Import i && !i.file() && !i.name().endsWith(".*")) {
+            } else if (d instanceof Import i && !i.file()) {
                 // Zetariano import of a class from another file: known by name, members unknown.
                 String simpleName = i.name().substring(i.name().lastIndexOf('.') + 1);
                 types.registerClass(new ClassType(simpleName, true));

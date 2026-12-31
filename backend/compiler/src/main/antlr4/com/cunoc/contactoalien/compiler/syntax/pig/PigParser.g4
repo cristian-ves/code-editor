@@ -13,7 +13,7 @@ functionsSection
     ;
 
 importDecl
-    : IMPORT (IDENTIFIER DOT)+ IDENTIFIER
+    : IMPORT (IDENTIFIER DOT)+ (IDENTIFIER | STAR) SEMI?
     ;
 
 variabilesSection

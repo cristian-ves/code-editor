@@ -1,10 +1,11 @@
 package com.cunoc.contactoalien.api.service;
 
 import com.cunoc.contactoalien.compiler.pipeline.ImportResolver;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** Resolves Pig imports against the files sent in the request, relative to the folder of the entry file. */
+/** Resolves imports against the files sent in the request, relative to the folder of the entry file. */
 final class WorkspaceImportResolver implements ImportResolver {
 
     private final Map<String, String> files;
@@ -23,6 +24,15 @@ final class WorkspaceImportResolver implements ImportResolver {
     @Override
     public Optional<String> resolve(String relativePath) {
         return Optional.ofNullable(files.get(pathOf(relativePath)));
+    }
+
+    @Override
+    public List<String> list(String folder) {
+        String prefix = pathOf(folder) + "/";
+        return files.keySet().stream()
+                .filter(path -> path.startsWith(prefix) && path.indexOf('/', prefix.length()) < 0)
+                .map(path -> path.substring(prefix.length()))
+                .toList();
     }
 
     /** Path from the root of the workspace, as the client knows the file. */

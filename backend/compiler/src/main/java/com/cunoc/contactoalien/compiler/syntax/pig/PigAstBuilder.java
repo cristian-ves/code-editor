@@ -76,10 +76,11 @@ public class PigAstBuilder extends PigParserBaseVisitor<Node> {
         for (ImportDeclContext i : ctx.importDecl()) {
             List<TerminalNode> parts = i.IDENTIFIER();
             StringBuilder path = new StringBuilder();
-            for (int p = 0; p < parts.size() - 1; p++) {
+            int folders = i.STAR() != null ? parts.size() : parts.size() - 1;
+            for (int p = 0; p < folders; p++) {
                 path.append(p == 0 ? "" : "/").append(parts.get(p).getText());
             }
-            path.append('.').append(parts.get(parts.size() - 1).getText());
+            path.append(i.STAR() != null ? "/*" : "." + parts.get(folders).getText());
             Token t = i.getStart();
             declarations.add(new Import(path.toString(), true, line(t), col(t)));
         }

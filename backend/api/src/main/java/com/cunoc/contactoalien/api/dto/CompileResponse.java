@@ -5,7 +5,8 @@ import java.util.List;
 /**
  * Result of {@code POST /api/compile}. {@code ast}, {@code astDot}, {@code symbols} and {@code types} are null when
  * there were lexical or syntax errors. {@code astDot} is the same tree in Graphviz DOT, drawn by the client.
- * {@code quadruples} and {@code threeAddressCode} are empty when there was any error.
+ * {@code quadruples} and {@code cCode} are empty when there was any error. {@code cMessage} tells why a file without
+ * errors has no C code; otherwise it is empty.
  */
 public record CompileResponse(
         String language,
@@ -16,5 +17,6 @@ public record CompileResponse(
         List<SymbolDto> symbols,
         List<TypeDto> types,
         List<QuadrupleDto> quadruples,
-        String threeAddressCode) {
+        String cCode,
+        String cMessage) {
 }

@@ -4,7 +4,7 @@ import { selectedFile, workspaceFiles } from './selectedFile'
 
 /**
  * The run action of the top bar and of Ctrl+Enter. It sends the selected file as it is in the editor, with every
- * other file of the workspace (drafts included) so that Pig imports can be resolved.
+ * other file of the workspace (drafts included) so that imports can be resolved.
  */
 export function useRunSelected(): { fileName: string | null; run: () => void } {
   const { state } = useFiles()

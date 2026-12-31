@@ -8,8 +8,23 @@ export interface SourceFile {
 export interface CompileRequest {
   /** Path of the file to run; it must be one of files. */
   readonly entry: string
-  /** Every file of the workspace, so the compiler can resolve Pig imports. */
+  /** Every file of the workspace, so the compiler can resolve imports. */
   readonly files: readonly SourceFile[]
+}
+
+export interface RunRequest extends CompileRequest {
+  /** What the program reads, one value per line. */
+  readonly input: string
+}
+
+/** Result of POST /api/run. */
+export interface RunResponse {
+  readonly status: 'ok' | 'library' | 'compile_error' | 'gcc_error' | 'runtime_error' | 'timeout' | 'output_limit'
+  /** What the program printed, even if it was stopped. */
+  readonly output: string
+  /** Explanation for the user; empty when status is ok. */
+  readonly message: string
+  readonly exitCode: number | null
 }
 
 /** Result of POST /api/diagnostics: only the errors, for marking the editor while the user types. */
@@ -57,7 +72,7 @@ export interface QuadrupleRow {
 
 /**
  * ast, astDot, symbols and types are null after lexical or syntax errors. astDot is the tree in Graphviz DOT.
- * quadruples and threeAddressCode are empty after any error.
+ * quadruples and cCode are empty after any error. cMessage tells why a file without errors has no C code.
  */
 export interface CompileResponse {
   readonly language: string
@@ -68,10 +83,11 @@ export interface CompileResponse {
   readonly symbols: readonly SymbolRow[] | null
   readonly types: readonly TypeRow[] | null
   readonly quadruples: readonly QuadrupleRow[]
-  readonly threeAddressCode: string
+  readonly cCode: string
+  readonly cMessage: string
 }
 
-export type ResultTab = 'ast' | 'symbols' | 'types' | 'quadruples' | 'code' | 'errors'
+export type ResultTab = 'ast' | 'symbols' | 'types' | 'quadruples' | 'c' | 'console' | 'errors'
 
 /** Errors of one file: from the last run, or from the validation that runs while the user types. */
 export interface LiveErrors {

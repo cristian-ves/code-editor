@@ -18,7 +18,7 @@ import java.nio.file.Path;
 import java.util.Optional;
 
 /**
- * Command line entry point: {@code java -jar compiler.jar -f archivo [--tree]}.
+ * Command line entry point: {@code java -jar compiler.jar -f archivo [--tree] [--c salida.c]}.
  *
  * <p>Exit codes: {@link #EXIT_OK} when the file has no errors, {@link #EXIT_ERRORS} when it has lexical or syntax
  * errors, {@link #EXIT_USAGE} for bad arguments or an unreadable file.
@@ -30,10 +30,11 @@ public final class Main {
     public static final int EXIT_USAGE = 2;
 
     static final String USAGE = """
-            Uso: java -jar compiler.jar -f <archivo> [--tree]
+            Uso: java -jar compiler.jar -f <archivo> [--tree] [--c <salida>]
               -f <archivo>  archivo a analizar; el lenguaje se detecta por la extensión:
                             .y (Y), .z (Zetariano), .pig (Pig Latin)
-              --tree        muestra también el árbol de análisis sintáctico""";
+              --tree        muestra también el árbol de análisis sintáctico
+              --c <salida>  escribe en ese archivo el código C de un .pig""";
 
     private Main() {
     }
@@ -48,6 +49,7 @@ public final class Main {
     public static int run(String[] args, PrintStream out, PrintStream err) {
         Path file = null;
         boolean showTree = false;
+        Path cFile = null;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
                 case "-f" -> {
@@ -57,6 +59,12 @@ public final class Main {
                     file = Path.of(args[++i]);
                 }
                 case "--tree" -> showTree = true;
+                case "--c" -> {
+                    if (i + 1 >= args.length) {
+                        return usage(err, "Falta el nombre del archivo después de --c.");
+                    }
+                    cFile = Path.of(args[++i]);
+                }
                 case "-h", "--help" -> {
                     out.println(USAGE);
                     return EXIT_OK;
@@ -119,9 +127,28 @@ public final class Main {
             out.println("=== Código de tres direcciones ===");
             out.print(compilation.threeAddressCode());
             out.println();
+            if (cFile != null && !writeC(compilation, cFile, out, err)) {
+                return EXIT_ERRORS;
+            }
         }
         out.println("Análisis correcto (" + language.get().displayName() + "): " + file.getFileName());
         return EXIT_OK;
+    }
+
+    /** False, after telling why, when there is no C code or it cannot be written. */
+    private static boolean writeC(CompilationResult compilation, Path file, PrintStream out, PrintStream err) {
+        if (compilation.cCode().isEmpty()) {
+            err.println(compilation.cMessage());
+            return false;
+        }
+        try {
+            Files.writeString(file, compilation.cCode(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            err.println("No se pudo escribir el archivo " + file + ": " + e.getMessage());
+            return false;
+        }
+        out.println("Código C escrito en " + file);
+        return true;
     }
 
     private static void printErrors(CompilationResult compilation, PrintStream err) {

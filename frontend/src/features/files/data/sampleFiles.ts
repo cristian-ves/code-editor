@@ -123,7 +123,6 @@ definir principal():
     path: 'zetariano/demo.z',
     content: `package escuela.modelos;
 import escuela.base.Ser;
-import utilidades.*;
 
 public class Estudiante extends Ser {
   private String nombre;

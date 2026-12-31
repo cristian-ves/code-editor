@@ -66,11 +66,15 @@ public sealed interface Node {
     // ---------------------------------------------------------------- declarations
 
     /**
-     * Zetariano and Pig: {@code import}. In Pig it names a file ({@code file} true, e.g. "modelos/Persona.z");
-     * in Zetariano a class ("modelos.seres.Animal") or a package ("utilidades.*").
+     * Zetariano and Pig: {@code import}. In Pig it names a file ({@code file} true, e.g. "modelos/Persona.z") or a
+     * folder ("modelos/*"); in Zetariano a class ("modelos.seres.Animal") or a package ("utilidades.*").
      */
     record Import(String name, boolean file, int line, int column) implements Decl {
         public <R> R accept(AstVisitor<R> v) { return v.visitImport(this); }
+
+        public boolean wildcard() {
+            return name.endsWith("*");
+        }
     }
 
     /** Zetariano: {@code class Name extends SuperName { members }}; {@code superName} is null without extends. */

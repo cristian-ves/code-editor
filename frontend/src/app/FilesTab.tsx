@@ -11,7 +11,7 @@ import { Explorer } from '../features/files/ui/Explorer'
 import { FilesDialogs } from '../features/files/ui/FilesDialogs'
 import { useResize } from '../shared/ui/useResize'
 import { EditorPane } from './EditorPane'
-import { selectedFile } from './selectedFile'
+import { selectedFile, workspaceFiles } from './selectedFile'
 
 const DEFAULT_PANEL_HEIGHT = 280
 
@@ -38,6 +38,12 @@ export function FilesTab() {
     setReveal({ line: error.line, column: error.column, nonce: Date.now() })
   }
 
+  // The console runs again the file it belongs to, even if another one is selected now.
+  const runAgain = () => {
+    const { entry, status } = execution.state
+    if (entry !== null && status !== 'running') void execution.actions.run(entry, workspaceFiles(state))
+  }
+
   return (
     <div className="main">
       <Explorer />
@@ -57,7 +63,7 @@ export function FilesTab() {
           tabIndex={0}
           {...resize.handlers}
         />
-        <ResultsPanel onJump={jumpTo} />
+        <ResultsPanel onJump={jumpTo} onRun={runAgain} />
       </div>
       <FilesDialogs />
     </div>

@@ -25,7 +25,7 @@ public class CompileResponseMapper {
     public CompileResponse toResponse(Language language, CompilationResult result) {
         List<ErrorDto> errors = result.errors().stream().map(this::toDto).toList();
         if (!result.analyzed()) {
-            return new CompileResponse(language.displayName(), false, errors, null, null, null, null, List.of(), "");
+            return new CompileResponse(language.displayName(), false, errors, null, null, null, null, List.of(), "", "");
         }
         return new CompileResponse(
                 language.displayName(),
@@ -36,7 +36,8 @@ public class CompileResponseMapper {
                 result.symbols().symbols().stream().map(this::toDto).toList(),
                 result.types().rows().stream().map(this::toDto).toList(),
                 toDtos(result.quadruples()),
-                result.threeAddressCode());
+                result.cCode(),
+                result.cMessage());
     }
 
     public DiagnosticsResponse toDiagnostics(CompilationResult result) {

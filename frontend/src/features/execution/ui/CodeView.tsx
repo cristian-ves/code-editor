@@ -1,6 +1,6 @@
-/** Function limits and labels stand out, as in the quadruple table. */
+/** Functions and labels stand out, as in the quadruple table. */
 function lineClass(line: string): string {
-  if (/^(func|end) /.test(line)) return 'l quad-func'
+  if (/^(void|int) \w+\(\) \{$/.test(line)) return 'l quad-func'
   return /^\S+:$/.test(line) ? 'l quad-label' : 'l'
 }
 

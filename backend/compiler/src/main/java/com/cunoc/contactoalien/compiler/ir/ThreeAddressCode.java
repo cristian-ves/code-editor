@@ -26,7 +26,8 @@ public final class ThreeAddressCode {
         return out.toString();
     }
 
-    private static String instruction(Quadruple q) {
+    /** One instruction as text, without indentation. */
+    public static String instruction(Quadruple q) {
         String a = q.arg1();
         String b = q.arg2();
         String result = q.result();
@@ -49,6 +50,8 @@ public final class ThreeAddressCode {
             case "read" -> result + " = read";
             case "new" -> result + " = new " + a + ", " + b;
             case "newarr" -> result + " = new " + a + "[" + b + "]";
+            case "newstruct" -> result + " = new " + a;
+            case "default" -> result + " = default " + a;
             case "cast" -> result + " = (" + b + ") " + a;
             default -> result + " = " + a + " " + q.op() + " " + b;
         };

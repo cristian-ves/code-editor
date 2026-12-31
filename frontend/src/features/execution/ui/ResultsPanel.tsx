@@ -3,11 +3,12 @@ import { MSG } from '../messages'
 import type { CompileError, CompileResponse, QuadrupleRow, ResultTab, SymbolRow, TypeRow } from '../model/types'
 import { useExecution } from '../state/executionContext'
 import { AstView } from './AstView'
-import { CodeView } from './CodeView'
+import { CCodeView } from './CCodeView'
+import { ConsoleView } from './ConsoleView'
 import { ErrorList } from './ErrorList'
 import { ResultTable, type Column } from './ResultTable'
 
-const TABS: readonly ResultTab[] = ['ast', 'symbols', 'types', 'quadruples', 'code', 'errors']
+const TABS: readonly ResultTab[] = ['ast', 'symbols', 'types', 'quadruples', 'c', 'console', 'errors']
 
 const SYMBOL_COLUMNS: readonly Column<SymbolRow>[] = [
   { header: MSG.columns.name, cell: (row) => row.name, kind: 'code' },
@@ -39,7 +40,7 @@ function quadrupleClass({ op }: QuadrupleRow): string | undefined {
 }
 
 /** Tree and tables of the last run. The errors tab is drawn apart, since it also follows the typing. */
-function TabBody({ tab, result }: { tab: Exclude<ResultTab, 'errors'>; result: CompileResponse }) {
+function TabBody({ tab, result, onRun }: { tab: Exclude<ResultTab, 'errors'>; result: CompileResponse; onRun: () => void }) {
   switch (tab) {
     case 'ast':
       return <AstView result={result} />
@@ -66,18 +67,15 @@ function TabBody({ tab, result }: { tab: Exclude<ResultTab, 'errors'>; result: C
       ) : (
         <p className="panel-empty">{MSG.noQuadruples}</p>
       )
-    case 'code':
-      if (result.errors.length > 0) return <p className="panel-empty">{MSG.noCode}</p>
-      return result.threeAddressCode ? (
-        <CodeView code={result.threeAddressCode} label={MSG.tabs.code} />
-      ) : (
-        <p className="panel-empty">{MSG.emptyCode}</p>
-      )
+    case 'c':
+      return <CCodeView result={result} />
+    case 'console':
+      return <ConsoleView result={result} onRun={onRun} />
   }
 }
 
 /** Bottom panel: the tree and tables of the last run, and the newest errors (from the run or from typing). */
-export function ResultsPanel({ onJump }: { onJump: (error: CompileError) => void }) {
+export function ResultsPanel({ onJump, onRun }: { onJump: (error: CompileError) => void; onRun: () => void }) {
   const { state, actions } = useExecution()
   const { result, live, tab } = state
 
@@ -122,7 +120,7 @@ export function ResultsPanel({ onJump }: { onJump: (error: CompileError) => void
         {tab === 'errors' && live ? (
           <ErrorList errors={live.errors} onJump={onJump} />
         ) : tab !== 'errors' && result ? (
-          <TabBody tab={tab} result={result} />
+          <TabBody tab={tab} result={result} onRun={onRun} />
         ) : (
           <p className="panel-empty">{state.status === 'running' ? MSG.waiting : MSG.idle}</p>
         )}
