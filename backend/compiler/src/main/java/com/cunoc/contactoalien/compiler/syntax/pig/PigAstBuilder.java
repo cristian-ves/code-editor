@@ -108,8 +108,9 @@ public class PigAstBuilder extends PigParserBaseVisitor<Node> {
             Token brace = ctx.LBRACE().getSymbol();
             init = new ListLiteral(exprs(ctx.expression()), line(brace), col(brace));
         }
-        return new VarDecl(typeRef(type), name.getText(), List.of(Integer.parseInt(ctx.INT_LITERAL().getText())),
-                init, line(name), col(name));
+        Token size = ctx.INT_LITERAL().getSymbol();
+        Expr length = new Literal(Literal.Kind.ENTERO, size.getText(), line(size), col(size));
+        return new VarDecl(typeRef(type), name.getText(), List.of(length), init, line(name), col(name));
     }
 
     @Override

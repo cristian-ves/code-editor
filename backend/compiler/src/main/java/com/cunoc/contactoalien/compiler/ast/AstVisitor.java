@@ -65,6 +65,8 @@ public interface AstVisitor<R> {
 
     R visitMember(Member node);
 
+    R visitPackageDecl(PackageDecl node);
+
     R visitImport(Import node);
 
     R visitClassDecl(ClassDecl node);

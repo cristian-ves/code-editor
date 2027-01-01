@@ -38,7 +38,7 @@ type
     ;
 
 fieldDeclaration
-    : visibilityModifier? type IDENTIFIER SEMI
+    : visibilityModifier? type IDENTIFIER (ASSIGN variableInitializer)? SEMI
     ;
 
 constructorDeclaration

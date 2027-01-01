@@ -22,6 +22,6 @@ export interface FileRepository {
   saveContent(id: NodeId, content: string): Promise<void>
   /** Adds the files under parentId, creating folders and overwriting same-path files. */
   importFiles(parentId: NodeId | null, files: readonly ImportedFile[]): Promise<ImportResult>
-  /** Drops the whole workspace and keeps only these files. */
-  replaceAll(files: readonly ImportedFile[]): Promise<ImportResult>
+  /** Drops the whole workspace and keeps only these files, and these folders even if they are empty. */
+  replaceAll(files: readonly ImportedFile[], folders: readonly string[]): Promise<ImportResult>
 }

@@ -2,12 +2,15 @@ package com.cunoc.contactoalien.compiler.codegen;
 
 import com.cunoc.contactoalien.compiler.ir.IrFunction;
 import com.cunoc.contactoalien.compiler.ir.Quadruple;
-import com.cunoc.contactoalien.compiler.syntax.Language;
-import com.cunoc.contactoalien.compiler.types.Type;
-import com.cunoc.contactoalien.compiler.types.Type.ArrayType;
+import com.cunoc.contactoalien.compiler.layout.FunctionNames;
+import com.cunoc.contactoalien.compiler.layout.HeapLayout;
+import com.cunoc.contactoalien.compiler.layout.MatrixRules;
+import com.cunoc.contactoalien.compiler.layout.UnsupportedCodeException;
+import com.cunoc.contactoalien.compiler.types.ClassType;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Parameters, calls, creation of objects and returns. The {@code param} quadruples are kept until their call, which first saves the
@@ -15,26 +18,28 @@ import java.util.Optional;
  */
 final class CallTranslator implements QuadrupleTranslator {
 
+    /** Quadruples that run a function of the program. */
+    static final Set<String> CALLS = Set.of("call", "callv", "new");
+
     private final FunctionNames names;
+    private final MethodDispatch dispatch;
     private final List<String> params = new ArrayList<>();
 
-    CallTranslator(FunctionNames names) {
+    CallTranslator(FunctionNames names, MethodDispatch dispatch) {
         this.names = names;
+        this.dispatch = dispatch;
     }
 
     @Override
     public boolean handles(Quadruple q, FunctionContext f) {
-        return switch (q.op()) {
-            case "param", "call", "new", "return" -> true;
-            default -> false;
-        };
+        return CALLS.contains(q.op()) || q.op().equals("param") || q.op().equals("return");
     }
 
     @Override
     public void translate(Quadruple q, FunctionContext f) {
         switch (q.op()) {
             case "param" -> params.add(q.arg1());
-            case "call" -> call(q, f);
+            case "call", "callv" -> call(q, f);
             case "new" -> create(q, f);
             default -> {
                 if (!q.arg1().isEmpty()) {
@@ -47,41 +52,47 @@ final class CallTranslator implements QuadrupleTranslator {
 
     private void call(Quadruple q, FunctionContext f) {
         List<String> args = takeParams();
-        Optional<IrFunction> found = names.find(q.arg1(), f.function().file());
-        if (found.isEmpty() && isDefaultConstructor(q.arg1(), args)) {
-            return;
-        }
-        IrFunction target = found.orElseThrow(
+        IrFunction target = names.find(q.arg1(), f.function().file()).orElseThrow(
                 () -> new UnsupportedCodeException("no se encontró el código de '" + q.arg1() + "'"));
-        requireSameMatrices(target, f);
+        MatrixRules.checkCall(f.function(), target);
         if (target.isMember() && !args.get(0).equals("this")) {
             f.requireNotNull(f.load(args.get(0)));
+        }
+        if (q.op().equals("callv")) {
+            selectMethod(q, f.load(args.get(0)), f);
         }
         f.saveTemporaries();
         for (int i = 0; i < args.size(); i++) {
             f.calls().argument(i, f.load(args.get(i)));
         }
-        String result = f.calls().invoke(names.of(target), !q.result().isEmpty());
+        String function = q.op().equals("callv") ? MethodDispatch.FUNCTION : names.of(target);
+        String result = f.calls().invoke(function, !q.result().isEmpty());
         f.restoreTemporaries();
         if (result != null) {
             f.store(q.result(), result);
         }
     }
 
-    /** {@code super()} of a class that declares no constructor: there is nothing to run. */
-    private static boolean isDefaultConstructor(String name, List<String> args) {
-        String[] parts = name.split("\\.");
-        return parts.length == 2 && parts[0].equals(parts[1]) && args.equals(List.of("this"));
+    /** Object → method table of its class → number of the function at the position of the method. */
+    private void selectMethod(Quadruple q, String object, FunctionContext f) {
+        String table = f.out().compute("heap[(int)" + object + "]");
+        int slot = dispatch.slotOf(q.arg1());
+        String entry = slot == 0 ? table : f.out().compute(table + " + " + slot);
+        f.out().assign("M", "heap[(int)" + entry + "]");
     }
 
     /** Reserves the object and calls its constructor, if there is one, with the object as {@code this}. */
     private void create(Quadruple q, FunctionContext f) {
         List<String> args = takeParams();
-        Type type = f.typeOf(q.result());
-        Optional<IrFunction> constructor = names.find(type.name() + "." + q.arg1(), f.function().file());
+        ClassType type = (ClassType) f.typeOf(q.result());
+        // "modelos.Persona(String)" → "modelos.Persona.Persona(String)"
+        String params = q.arg1().substring(type.qualifiedName().length());
+        Optional<IrFunction> constructor = names.find(type.qualifiedName() + "." + type.name() + params,
+                f.function().file());
         String object = f.calls().get("native_alloc", String.valueOf(HeapLayout.sizeOf(type)));
+        f.out().assign("heap[(int)" + object + "]", String.valueOf(dispatch.addressOf(type)));
         if (constructor.isPresent()) {
-            requireSameMatrices(constructor.get(), f);
+            MatrixRules.checkCall(f.function(), constructor.get());
             f.saveTemporaries();
             f.calls().argument(0, object);
             for (int i = 0; i < args.size(); i++) {
@@ -93,17 +104,6 @@ final class CallTranslator implements QuadrupleTranslator {
             f.restoreTemporaries();
         }
         f.store(q.result(), object);
-    }
-
-    /** Zetariano keeps a matrix as an array of arrays and the other languages flatten it. */
-    private static void requireSameMatrices(IrFunction target, FunctionContext f) {
-        boolean sameLayout = (target.language() == Language.ZETARIANO) == (f.language() == Language.ZETARIANO);
-        List<Type> types = new ArrayList<>(target.params().stream().map(target.frame()::typeOf).toList());
-        types.add(target.returns());
-        if (!sameLayout && types.stream().anyMatch(t -> t instanceof ArrayType a && a.dimensions() > 1)) {
-            throw new UnsupportedCodeException("'" + target.name()
-                    + "' intercambia una matriz de Zetariano con otro lenguaje");
-        }
     }
 
     private List<String> takeParams() {

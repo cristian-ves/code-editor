@@ -1,6 +1,7 @@
 package com.cunoc.contactoalien.compiler.ir;
 
 import com.cunoc.contactoalien.compiler.syntax.Language;
+import com.cunoc.contactoalien.compiler.types.ClassType;
 import com.cunoc.contactoalien.compiler.types.Type;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -15,6 +16,7 @@ import java.util.Set;
 public final class IrBuilder {
 
     private final List<IrFunction> functions = new ArrayList<>();
+    private final List<ClassType> classes = new ArrayList<>();
     /** Names declared in the source; a temporary never takes one of them. */
     private final Set<String> reserved = new HashSet<>();
     private int temporaries;
@@ -32,6 +34,11 @@ public final class IrBuilder {
         reserved.addAll(names);
     }
 
+    /** Adds the method table of a class to the program. */
+    void addClass(ClassType type) {
+        classes.add(type);
+    }
+
     void startFunction() {
         body = new ArrayList<>();
         params = new ArrayList<>();
@@ -45,7 +52,7 @@ public final class IrBuilder {
     }
 
     public IrProgram build() {
-        return new IrProgram(List.copyOf(functions), temporaries, labels);
+        return new IrProgram(List.copyOf(functions), new MethodTables(classes), temporaries, labels);
     }
 
     // ---------------------------------------------------------------- names

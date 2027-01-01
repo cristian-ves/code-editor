@@ -20,7 +20,7 @@ public class RunController {
         this.service = service;
     }
 
-    /** Compiles {@code entry} to C and runs it; a program that fails still answers 200 with its status. */
+    /** Compiles {@code entry} to C or to RISC-V and runs it; a program that fails still answers 200 with its status. */
     @PostMapping("/run")
     public RunResponse run(@RequestBody RunRequest request) {
         return service.run(request);

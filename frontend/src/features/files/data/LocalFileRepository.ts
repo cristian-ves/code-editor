@@ -1,4 +1,4 @@
-import { createNode, importFiles, moveNode, removeNode, renameNode, saveContent } from '../model/operations'
+import { createFolders, createNode, importFiles, moveNode, removeNode, renameNode, saveContent } from '../model/operations'
 import type { FileNode, IdFactory, ImportedFile, NodeId } from '../model/types'
 import type { FileRepository, ImportResult } from './FileRepository'
 import { SAMPLE_FILES } from './sampleFiles'
@@ -59,8 +59,8 @@ export class LocalFileRepository implements FileRepository {
     return this.importInto(this.read(), parentId, files)
   }
 
-  async replaceAll(files: readonly ImportedFile[]): Promise<ImportResult> {
-    return this.importInto([], null, files)
+  async replaceAll(files: readonly ImportedFile[], folders: readonly string[]): Promise<ImportResult> {
+    return this.importInto(createFolders([], folders, this.newId), null, files)
   }
 
   private create(kind: FileNode['kind'], parentId: NodeId | null, name: string): FileNode {

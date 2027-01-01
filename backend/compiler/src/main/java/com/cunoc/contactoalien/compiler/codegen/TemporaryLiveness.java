@@ -2,6 +2,7 @@ package com.cunoc.contactoalien.compiler.codegen;
 
 import com.cunoc.contactoalien.compiler.ir.IrFunction;
 import com.cunoc.contactoalien.compiler.ir.Quadruple;
+import com.cunoc.contactoalien.compiler.layout.RowViews;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -24,7 +25,10 @@ final class TemporaryLiveness {
         List<Quadruple> body = function.body();
         for (int i = 0; i < body.size(); i++) {
             Quadruple q = body.get(i);
-            for (String address : List.of(q.arg1(), q.arg2(), q.result())) {
+            List<String> addresses = new ArrayList<>(List.of(q.arg1(), q.result()));
+            // An array with several dimensions has one size for each.
+            addresses.addAll(q.op().equals("newarr") ? List.of(q.arg2().split(",")) : List.of(q.arg2()));
+            for (String address : addresses) {
                 use(address, i, function);
                 if (rows.of(address) != null) {
                     use(rows.of(address).matrix(), i, function);
@@ -32,7 +36,7 @@ final class TemporaryLiveness {
             }
         }
         for (int i = 0; i < body.size(); i++) {
-            if (body.get(i).op().equals("call") || body.get(i).op().equals("new")) {
+            if (CallTranslator.CALLS.contains(body.get(i).op())) {
                 liveAt.put(i, liveAt(i));
             }
         }

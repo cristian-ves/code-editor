@@ -22,6 +22,7 @@ export function AppShell() {
     onSave: () => {
       if (state.selectedId !== null) void actions.saveFile(state.selectedId)
     },
+    onSaveAll: () => void actions.saveAll(),
   })
 
   // Leaving the page with unsaved drafts asks first; the browser shows its own message.

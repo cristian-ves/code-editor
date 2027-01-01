@@ -1,9 +1,10 @@
 package com.cunoc.contactoalien.compiler.codegen;
 
 import com.cunoc.contactoalien.compiler.syntax.Language;
-import com.cunoc.contactoalien.compiler.types.Type;
+import com.cunoc.contactoalien.compiler.layout.HeapLayout;
 import com.cunoc.contactoalien.compiler.types.Type.ArrayType;
 import com.cunoc.contactoalien.compiler.types.Type.StructType;
+import com.cunoc.contactoalien.compiler.types.Type;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;

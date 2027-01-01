@@ -64,7 +64,11 @@ statement
     ;
 
 variableDeclaration
-    : type IDENTIFIER (LBRACK INT_LITERAL RBRACK)* (ASSIGN expression)?
+    : type IDENTIFIER arraySize* (ASSIGN expression)?
+    ;
+
+arraySize
+    : LBRACK expression RBRACK
     ;
 
 ifStatement

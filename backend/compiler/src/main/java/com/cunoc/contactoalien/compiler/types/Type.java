@@ -10,7 +10,7 @@ import java.util.Map;
  * A type shared by the three languages: primitive, array, struct (Y), class (Zetariano), the type of {@code null},
  * or the error type (which silences follow-up errors).
  */
-public sealed interface Type {
+public sealed interface Type permits Type.Primitive, Type.ArrayType, Type.StructType, Type.ErrorType, ClassType {
 
     Primitive ENTERO = new Primitive("entero");
     Primitive FLOTANTE = new Primitive("flotante");
@@ -141,105 +141,6 @@ public sealed interface Type {
         @Override
         public String toString() {
             return name();
-        }
-    }
-
-    /**
-     * A Zetariano class. Identity is its name. An external class (imported, not loaded) has unknown members:
-     * looking them up gives {@link Type#ERROR}, so no error is reported.
-     */
-    final class ClassType implements Type {
-        private final String name;
-        private final boolean external;
-        private ClassType superclass;
-        private final Map<String, Type> attributes = new LinkedHashMap<>();
-        /** Method name → return type (overloads share the first return type). */
-        private final Map<String, Type> methods = new LinkedHashMap<>();
-        /** Method name → every overload declared in this class, in source order. */
-        private final Map<String, List<Signature>> overloads = new LinkedHashMap<>();
-        /** Constructors declared in this class, in source order. */
-        private final List<Signature> constructors = new ArrayList<>();
-
-        public ClassType(String name, boolean external) {
-            this.name = name;
-            this.external = external;
-        }
-
-        public String name() {
-            return name;
-        }
-
-        public boolean external() {
-            return external;
-        }
-
-        public ClassType superclass() {
-            return superclass;
-        }
-
-        public void setSuperclass(ClassType superclass) {
-            this.superclass = superclass;
-        }
-
-        public Map<String, Type> attributes() {
-            return attributes;
-        }
-
-        public Map<String, Type> methods() {
-            return methods;
-        }
-
-        /** Adds a method overload; the first overload of a name also sets its entry in {@link #methods()}. */
-        public void addMethod(String member, Signature signature) {
-            methods.putIfAbsent(member, signature.returns());
-            overloads.computeIfAbsent(member, key -> new ArrayList<>()).add(signature);
-        }
-
-        /** Overloads declared in this class only (not inherited). */
-        public List<Signature> overloads(String member) {
-            return overloads.getOrDefault(member, List.of());
-        }
-
-        public List<Signature> constructors() {
-            return constructors;
-        }
-
-        /** Attribute type, searching superclasses; ERROR if an external class hides it; null if missing. */
-        public Type lookupAttribute(String member) {
-            for (ClassType c = this; c != null; c = c.superclass) {
-                if (c.external) {
-                    return ERROR;
-                }
-                Type found = c.attributes.get(member);
-                if (found != null) {
-                    return found;
-                }
-            }
-            return null;
-        }
-
-        public boolean isSubclassOf(ClassType other) {
-            for (ClassType c = this; c != null; c = c.superclass) {
-                if (c.equals(other)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        @Override
-        public boolean equals(Object o) {
-            return o instanceof ClassType other && other.name.equals(name);
-        }
-
-        @Override
-        public int hashCode() {
-            return name.hashCode();
-        }
-
-        @Override
-        public String toString() {
-            return name;
         }
     }
 }

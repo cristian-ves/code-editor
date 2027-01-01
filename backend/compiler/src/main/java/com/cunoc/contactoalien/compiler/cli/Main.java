@@ -30,11 +30,15 @@ public final class Main {
     public static final int EXIT_USAGE = 2;
 
     static final String USAGE = """
-            Uso: java -jar compiler.jar -f <archivo> [--tree] [--c <salida>]
-              -f <archivo>  archivo a analizar; el lenguaje se detecta por la extensión:
-                            .y (Y), .z (Zetariano), .pig (Pig Latin)
-              --tree        muestra también el árbol de análisis sintáctico
-              --c <salida>  escribe en ese archivo el código C de un .pig""";
+            Uso: java -jar compiler.jar -f <archivo> [--root <carpeta>] [--tree] [--c <salida>]
+                                              [--riscv <salida>]
+              -f <archivo>      archivo a analizar; el lenguaje se detecta por la extensión:
+                                .y (Y), .z (Zetariano), .pig (Pig Latin)
+              --root <carpeta>  raíz del proyecto: de ella parten los imports y los paquetes
+                                (por defecto, la carpeta del archivo)
+              --tree            muestra también el árbol de análisis sintáctico
+              --c <salida>      escribe en ese archivo el código C de un .pig
+              --riscv <salida>  escribe en ese archivo el código RISC-V de un .pig, para RARS""";
 
     private Main() {
     }
@@ -50,6 +54,8 @@ public final class Main {
         Path file = null;
         boolean showTree = false;
         Path cFile = null;
+        Path riscvFile = null;
+        Path root = null;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
                 case "-f" -> {
@@ -64,6 +70,18 @@ public final class Main {
                         return usage(err, "Falta el nombre del archivo después de --c.");
                     }
                     cFile = Path.of(args[++i]);
+                }
+                case "--riscv" -> {
+                    if (i + 1 >= args.length) {
+                        return usage(err, "Falta el nombre del archivo después de --riscv.");
+                    }
+                    riscvFile = Path.of(args[++i]);
+                }
+                case "--root" -> {
+                    if (i + 1 >= args.length) {
+                        return usage(err, "Falta el nombre de la carpeta después de --root.");
+                    }
+                    root = Path.of(args[++i]);
                 }
                 case "-h", "--help" -> {
                     out.println(USAGE);
@@ -85,6 +103,15 @@ public final class Main {
             return usage(err, "Extensión no reconocida: " + file.getFileName());
         }
 
+        Path absolute = file.toAbsolutePath().normalize();
+        Path base = root == null ? absolute.getParent() : root.toAbsolutePath().normalize();
+        if (!Files.isDirectory(base)) {
+            return usage(err, "No existe la carpeta: " + root);
+        }
+        if (!absolute.startsWith(base)) {
+            return usage(err, "El archivo " + file + " no está dentro de la raíz " + root);
+        }
+
         String source;
         try {
             source = Files.readString(file, StandardCharsets.UTF_8);
@@ -95,7 +122,7 @@ public final class Main {
         }
 
         CompilationResult compilation = Compiler.compile(source, language.get(),
-                new DiskImportResolver(file.toAbsolutePath().getParent()));
+                base.relativize(absolute).toString().replace('\\', '/'), new DiskImportResolver(base));
         ParseResult result = compilation.parse();
         if (result.hasErrors()) {
             printErrors(compilation, err);
@@ -127,7 +154,9 @@ public final class Main {
             out.println("=== Código de tres direcciones ===");
             out.print(compilation.threeAddressCode());
             out.println();
-            if (cFile != null && !writeC(compilation, cFile, out, err)) {
+            boolean written = writeCode("C", compilation.cCode(), compilation.cMessage(), cFile, out, err)
+                    && writeCode("RISC-V", compilation.riscvCode(), compilation.riscvMessage(), riscvFile, out, err);
+            if (!written) {
                 return EXIT_ERRORS;
             }
         }
@@ -135,19 +164,23 @@ public final class Main {
         return EXIT_OK;
     }
 
-    /** False, after telling why, when there is no C code or it cannot be written. */
-    private static boolean writeC(CompilationResult compilation, Path file, PrintStream out, PrintStream err) {
-        if (compilation.cCode().isEmpty()) {
-            err.println(compilation.cMessage());
+    /** False, after telling why, when there is no code or it cannot be written. Nothing to do without a file. */
+    private static boolean writeCode(String language, String code, String message, Path file, PrintStream out,
+            PrintStream err) {
+        if (file == null) {
+            return true;
+        }
+        if (code.isEmpty()) {
+            err.println(message);
             return false;
         }
         try {
-            Files.writeString(file, compilation.cCode(), StandardCharsets.UTF_8);
+            Files.writeString(file, code, StandardCharsets.UTF_8);
         } catch (IOException e) {
             err.println("No se pudo escribir el archivo " + file + ": " + e.getMessage());
             return false;
         }
-        out.println("Código C escrito en " + file);
+        out.println("Código " + language + " escrito en " + file);
         return true;
     }
 

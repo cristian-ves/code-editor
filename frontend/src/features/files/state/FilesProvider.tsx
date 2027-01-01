@@ -4,7 +4,7 @@ import type { FileRepository } from '../data/FileRepository'
 import { buildZip, readPickedFiles, readZip, type PickedFiles } from '../io/diskFiles'
 import { MSG } from '../messages'
 import { FileRuleError } from '../model/rules'
-import { countFiles, filesUnder, findNode, pathOf } from '../model/tree'
+import { countFiles, emptyFoldersUnder, filesUnder, findNode, isSameOrInside, pathOf } from '../model/tree'
 import type { NodeId } from '../model/types'
 import { FilesContext, type DiskKind, type FilesActions } from './filesContext'
 import { filesReducer, initialFilesState, type ToastTone } from './filesReducer'
@@ -54,7 +54,7 @@ export function FilesProvider({ repository, children }: { repository: FileReposi
   const replaceWorkspace = useCallback(
     (picked: PickedFiles) =>
       run(async () => {
-        const result = await repository.replaceAll(picked.files)
+        const result = await repository.replaceAll(picked.files, picked.folders)
         dispatch({ type: 'select', id: null })
         return MSG.opened(result.imported, picked.ignored.length + result.skipped.length)
       }),
@@ -144,17 +144,31 @@ export function FilesProvider({ repository, children }: { repository: FileReposi
         })
       },
 
+      saveAll: async () => {
+        const drafts = Object.entries(draftsRef.current)
+        if (drafts.length === 0) return
+        await run(async () => {
+          for (const [id, content] of drafts) await repository.saveContent(id, content)
+          return MSG.savedAll(drafts.length)
+        })
+      },
+
       download: async (id) => {
-        const node = id === null ? null : findNode(nodesRef.current, id)
+        const nodes = nodesRef.current
+        const drafts = draftsRef.current
+        const node = id === null ? null : findNode(nodes, id)
+        const unsaved = Object.keys(drafts).some((draft) => id === null || isSameOrInside(nodes, draft, id))
         if (node?.kind === 'file') {
-          downloadText(node.name, node.content)
-          notify(MSG.downloaded(node.name))
+          downloadText(node.name, drafts[node.id] ?? node.content)
+          notify(MSG.downloaded(node.name, unsaved))
           return
         }
         const zipName = node ? `${node.name}.zip` : 'proyecto.zip'
         try {
-          downloadBlob(zipName, await buildZip(filesUnder(nodesRef.current, node?.id ?? null)))
-          notify(MSG.downloaded(zipName))
+          const folderId = node?.id ?? null
+          const zip = await buildZip(filesUnder(nodes, folderId, drafts), emptyFoldersUnder(nodes, folderId))
+          downloadBlob(zipName, zip)
+          notify(MSG.downloaded(zipName, unsaved))
         } catch (error) {
           console.error('Failed to build the zip', error)
           notify(MSG.unexpected, 'error')

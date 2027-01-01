@@ -9,17 +9,21 @@ import com.cunoc.contactoalien.compiler.symbols.Symbol;
 import com.cunoc.contactoalien.compiler.symbols.Symbol.Category;
 import com.cunoc.contactoalien.compiler.symbols.SymbolTable;
 import com.cunoc.contactoalien.compiler.syntax.Language;
+import com.cunoc.contactoalien.compiler.types.Attribute;
+import com.cunoc.contactoalien.compiler.types.Method;
 import com.cunoc.contactoalien.compiler.types.Signature;
 import com.cunoc.contactoalien.compiler.types.Type;
 import com.cunoc.contactoalien.compiler.types.Type.ArrayType;
-import com.cunoc.contactoalien.compiler.types.Type.ClassType;
+import com.cunoc.contactoalien.compiler.types.ClassType;
 import com.cunoc.contactoalien.compiler.types.Type.StructType;
 import com.cunoc.contactoalien.compiler.types.TypeTable;
+import com.cunoc.contactoalien.compiler.types.Visibility;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -40,6 +44,7 @@ import java.util.Set;
 public class SemanticAnalyzer implements AstVisitor<Type> {
 
     private final Language language;
+    private final String packageName;
     private final TypeTable types = new TypeTable();
     private final SymbolTable symbols = new SymbolTable();
     private final List<CompilerError> errors = new ArrayList<>();
@@ -48,7 +53,7 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
     /** Structs rejected as duplicates in the first pass; they are skipped afterwards. */
     private final Map<StructDecl, Boolean> rejected = new IdentityHashMap<>();
     /** Classes registered in the first pass. */
-    private final Map<ClassDecl, ClassType> classes = new IdentityHashMap<>();
+    private final Map<ClassDecl, ClassType> classes = new LinkedHashMap<>();
     /** Resolved types of class members (attribute type, method return type), computed in the first pass. */
     private final Map<Member, Type> memberTypes = new IdentityHashMap<>();
     /** Signatures of Y functions by name (the first declaration wins). */
@@ -64,30 +69,110 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
     private int loopDepth;
     private int switchDepth;
     /** Assignments of the program being analyzed, which may replace the array held by an attribute. */
-    private ArraySizes programSizes = ArraySizes.of(null);
+    private ArraySizes programSizes;
     /** Type of every expression visited; a { ... } initializer has the type of the target it fills. */
     private final Map<Expr, Type> expressionTypes = new IdentityHashMap<>();
-    /** Signature chosen for each call to a function, method or constructor. */
-    private final Map<Node, Signature> signatures = new IdentityHashMap<>();
+    /** Method or constructor chosen for each call. */
+    private final Map<Node, Method> methods = new IdentityHashMap<>();
+    /** Method or constructor of each declaration. */
+    private final Map<FuncDecl, Method> declaredMethods = new IdentityHashMap<>();
+    /** The super(...) or this(...) that starts each constructor: anywhere else they are not valid. */
+    private final Set<Call> constructorCalls = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Overloads overloads = new Overloads(this::accepts);
+    /** Type of each variable declared with a statement, with the sizes of an array. */
+    private final Map<VarDecl, Type> declaredTypes = new IdentityHashMap<>();
     /** Variables that name an attribute of the current class, without "this.". */
     private final Set<Var> attributes = Collections.newSetFromMap(new IdentityHashMap<>());
 
     public SemanticAnalyzer(Language language) {
-        this.language = language;
+        this(language, "");
     }
 
+    /** @param packageName package of the classes of the file, which is its folder */
+    public SemanticAnalyzer(Language language, String packageName) {
+        this.language = language;
+        this.packageName = packageName;
+    }
+
+    /** Every pass over a program that needs no other file. */
     public void analyze(Program program) {
+        registerTypes(program);
+        linkSuperclasses();
+        reportCycles().forEach(SemanticAnalyzer::cutCycle);
+        declareMembers(program);
+        analyzeBodies(program);
+    }
+
+    // ---------------------------------------------------------------- passes; the files of a program go through each
+    // one together, so that a class can use the members of any other
+
+    /** Pass 1: the names of the structs and classes of the file. */
+    public void registerTypes(Program program) {
+        registerStructs(program.declarations());
+    }
+
+    /** Pass 2: the superclass of each class, once the imported names are known. */
+    public void linkSuperclasses() {
+        classes.forEach((declaration, type) -> linkSuperclass(declaration, type));
+    }
+
+    /** Pass 3: reports the classes of the file that inherit from themselves and returns them. */
+    public List<ClassType> reportCycles() {
+        List<ClassType> found = new ArrayList<>();
+        classes.forEach((declaration, type) -> {
+            String cycle = ClassHierarchy.cycleOf(type);
+            if (cycle != null) {
+                error(declaration, "Herencia circular: " + cycle);
+                found.add(type);
+            }
+        });
+        return found;
+    }
+
+    /** Leaves a class of a cycle with an unknown superclass, so that walking up from it always ends. */
+    public static void cutCycle(ClassType type) {
+        type.setSuperclass(ClassType.external("", type.superclass().name()));
+    }
+
+    /** Pass 4: struct fields, class members and function signatures. */
+    public void declareMembers(Program program) {
+        declareGlobals(program.declarations());
+    }
+
+    /** Pass 5: bodies of functions and methods, global variables and the main program. */
+    public void analyzeBodies(Program program) {
         program.accept(this);
     }
 
     /**
-     * Makes the declarations of an imported file (Pig Latin) visible: its structs, classes and functions. Errors
-     * inside the imported file are not reported here; that file is checked when it is compiled on its own.
+     * Makes the structs and functions of an imported .y visible. Errors inside that file are not reported here.
+     *
+     * @return the names that another file had already declared
      */
-    public void importDeclarations(Program imported) {
+    public List<String> importDeclarations(Program imported) {
+        List<String> repeated = imported.declarations().stream()
+                .map(d -> d instanceof FuncDecl f ? f.name() : d instanceof StructDecl s ? s.name() : "")
+                .filter(name -> symbols.lookup(name).isPresent()).distinct().toList();
         int before = errors.size();
+        registerStructs(imported.declarations());
         declareGlobals(imported.declarations());
         errors.subList(before, errors.size()).clear();
+        return repeated;
+    }
+
+    /** Makes a class of another file visible by its name; false if the name is taken. */
+    public boolean importClass(String name, ClassType type) {
+        return types.registerClass(name, type);
+    }
+
+    /** The class that the file declares, or null. */
+    public ClassType declaredClass() {
+        return classes.values().stream().findFirst().orElse(null);
+    }
+
+    /** Uses the assignments of the whole program to know which attributes may hold an array of another size. */
+    public void shareSizes(ArraySizes sizes) {
+        programSizes = sizes;
     }
 
     /** Reports an error found outside the AST walk (e.g. an import that cannot be loaded). */
@@ -112,9 +197,19 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
         return expressionTypes.get(e);
     }
 
-    /** Signature chosen for a call or a {@code new}, or null if it is unknown (e.g. an external class). */
-    public Signature signatureOf(Expr call) {
-        return signatures.get(call);
+    /** Type of a declared variable; the sizes of an array are in it when they are constant. */
+    public Type typeOf(VarDecl declaration) {
+        return declaredTypes.get(declaration);
+    }
+
+    /** Method or constructor chosen for a call or a {@code new}, or null for a function or an unknown class. */
+    public Method methodOf(Expr call) {
+        return methods.get(call);
+    }
+
+    /** Method or constructor that a declaration adds to its class. */
+    public Method methodOf(FuncDecl declaration) {
+        return declaredMethods.get(declaration);
     }
 
     /** Whether a variable is an attribute of the current class used without "this.". */
@@ -203,113 +298,23 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
 
     /** Visits every statement; only the first unreachable one of the list is reported. */
     private void statements(List<Stmt> body) {
+        FlowAnalysis flow = new FlowAnalysis(loopDepth > 0 || switchDepth > 0, loopDepth > 0);
         Stmt cut = null;
         boolean reported = false;
         for (Stmt s : body) {
             if (cut != null && !reported) {
-                error(s, "Código inalcanzable: esta sentencia está después de un '" + cutWord(cut) + "'");
+                error(s, "Código inalcanzable: esta sentencia está después de un '" + cutWord(flow.cutIn(cut)) + "'");
                 reported = true;
             }
             s.accept(this);
-            if (cut == null && !completesNormally(s)) {
+            if (cut == null && !flow.completesNormally(s)) {
                 cut = s;
             }
         }
     }
 
-    /** Whether the statement after {@code s} can be reached: false after a return, break or continue. */
-    private static boolean completesNormally(Stmt s) {
-        if (s instanceof ReturnStmt || s instanceof BreakStmt || s instanceof ContinueStmt) {
-            return false;
-        }
-        if (s instanceof Block b) {
-            return completesNormally(b.body());
-        }
-        if (s instanceof IfStmt i) {
-            return i.elseBody() == null || completesNormally(i.elseBody())
-                    || i.branches().stream().anyMatch(b -> completesNormally(b.body()));
-        }
-        return true;
-    }
-
-    private static boolean completesNormally(List<Stmt> body) {
-        return body.stream().allMatch(SemanticAnalyzer::completesNormally);
-    }
-
-    /** The keyword that cuts the flow in {@code s}; for an if, the one of its first branch. */
     private String cutWord(Stmt s) {
-        if (s instanceof BreakStmt) {
-            return breakWord();
-        }
-        if (s instanceof ContinueStmt) {
-            return continueWord();
-        }
-        List<Stmt> body = s instanceof Block b ? b.body()
-                : s instanceof IfStmt i ? i.branches().get(0).body() : List.of();
-        for (Stmt inner : body) {
-            if (!completesNormally(inner)) {
-                return cutWord(inner);
-            }
-        }
-        return returnWord();
-    }
-
-    /** Whether every path through {@code s} ends in a return. Conservative: while and for never guarantee it. */
-    private static boolean alwaysReturns(Stmt s) {
-        if (s instanceof ReturnStmt) {
-            return true;
-        }
-        if (s instanceof Block b) {
-            return alwaysReturns(b.body());
-        }
-        if (s instanceof IfStmt i) {
-            return i.elseBody() != null && alwaysReturns(i.elseBody())
-                    && i.branches().stream().allMatch(b -> alwaysReturns(b.body()));
-        }
-        if (s instanceof SwitchStmt w) {
-            return w.defaultBody() != null && caseReturns(w.defaultBody())
-                    && w.cases().stream().allMatch(c -> caseReturns(c.body()));
-        }
-        if (s instanceof DoWhileStmt d) {
-            return alwaysReturns(d.body()) && !jumps(d.body(), true, true);
-        }
-        return false;
-    }
-
-    private static boolean alwaysReturns(List<Stmt> body) {
-        return body.stream().anyMatch(SemanticAnalyzer::alwaysReturns);
-    }
-
-    private static boolean caseReturns(List<Stmt> body) {
-        return alwaysReturns(body) && !jumps(body, true, false);
-    }
-
-    /** Whether a reachable break (or continue) in {@code body} belongs to the loop or switch that encloses it. */
-    private static boolean jumps(List<Stmt> body, boolean breaks, boolean continues) {
-        for (Stmt s : body) {
-            boolean found = false;
-            if (s instanceof BreakStmt) {
-                found = breaks;
-            } else if (s instanceof ContinueStmt) {
-                found = continues;
-            } else if (s instanceof Block b) {
-                found = jumps(b.body(), breaks, continues);
-            } else if (s instanceof IfStmt i) {
-                found = i.branches().stream().anyMatch(b -> jumps(b.body(), breaks, continues))
-                        || (i.elseBody() != null && jumps(i.elseBody(), breaks, continues));
-            } else if (s instanceof SwitchStmt w) {
-                // A break inside a nested switch only leaves that switch.
-                found = w.cases().stream().anyMatch(c -> jumps(c.body(), false, continues))
-                        || (w.defaultBody() != null && jumps(w.defaultBody(), false, continues));
-            }
-            if (found) {
-                return true;
-            }
-            if (!completesNormally(s)) {
-                return false;
-            }
-        }
-        return false;
+        return s instanceof BreakStmt ? breakWord() : s instanceof ContinueStmt ? continueWord() : returnWord();
     }
 
     private static boolean isPrimitive(Type type) {
@@ -350,16 +355,12 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
     private void registerStructs(List<? extends Decl> decls) {
         for (Decl d : decls) {
             if (d instanceof ClassDecl c) {
-                ClassType type = new ClassType(c.name(), false);
-                if (types.registerClass(type)) {
+                ClassType type = ClassType.declared(packageName, c.name());
+                if (types.registerClass(c.name(), type)) {
                     classes.put(c, type);
                 } else {
                     error(c, "'" + c.name() + "' ya está declarado en este ámbito");
                 }
-            } else if (d instanceof Import i && !i.file()) {
-                // Zetariano import of a class from another file: known by name, members unknown.
-                String simpleName = i.name().substring(i.name().lastIndexOf('.') + 1);
-                types.registerClass(new ClassType(simpleName, true));
             } else if (d instanceof StructDecl s) {
                 StructType type = new StructType(s.name());
                 if (types.registerStruct(type)) {
@@ -455,31 +456,19 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
         return result;
     }
 
-    /** The first signature with as many parameters as arguments whose types accept them, or null. */
-    private Signature choose(List<Signature> candidates, List<Expr> args, List<Type> argTypes) {
-        for (Signature signature : candidates) {
-            if (fits(signature, args, argTypes)) {
-                return signature;
-            }
+    /** Keeps the method of a call, after checking that it can be used here. */
+    private void chooseMethod(Node call, Method method, List<Expr> args) {
+        if (!AccessRules.allows(method.owner(), method.visibility(), currentClass)) {
+            String member = method.isConstructor() ? "El constructor '" : "El método '";
+            error(call, AccessRules.message(member + method.describe() + "'", method.owner(), method.visibility(),
+                    currentClass));
         }
-        return null;
+        methods.put(call, method);
+        typeLists(method.signature(), args);
     }
 
-    private boolean fits(Signature signature, List<Expr> args, List<Type> argTypes) {
-        if (signature.params().size() != args.size()) {
-            return false;
-        }
-        for (int i = 0; i < args.size(); i++) {
-            if (!accepts(signature.params().get(i), argTypes.get(i), args.get(i))) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /** Keeps the signature of a call; a { ... } argument takes the type of a struct parameter. */
-    private void chooseSignature(Node call, Signature signature, List<Expr> args) {
-        signatures.put(call, signature);
+    /** A { ... } argument takes the type of a struct parameter. */
+    private void typeLists(Signature signature, List<Expr> args) {
         for (int i = 0; i < Math.min(args.size(), signature.params().size()); i++) {
             if (args.get(i) instanceof ListLiteral && signature.params().get(i) instanceof StructType struct) {
                 expressionTypes.put(args.get(i), struct);
@@ -505,22 +494,6 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
         }
     }
 
-    /** Overloads of a method visible from a class, nearest class first. */
-    private record Overloads(List<Signature> signatures, boolean complete) {
-    }
-
-    /** {@code complete} is false when an external class in the hierarchy may declare more overloads. */
-    private static Overloads overloadsOf(ClassType type, String name) {
-        List<Signature> found = new ArrayList<>();
-        for (ClassType c = type; c != null; c = c.superclass()) {
-            if (c.external()) {
-                return new Overloads(found, false);
-            }
-            found.addAll(c.overloads(name));
-        }
-        return new Overloads(found, true);
-    }
-
     /**
      * Type of a call to method {@code name} of {@code type}, or null if the class has no method with that name.
      * With {@code detailed}, a method with a single signature reports the number and types of its arguments like a
@@ -528,39 +501,45 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
      */
     private Type callMethod(ClassType type, String name, List<Expr> args, List<Type> argTypes, Node at,
             boolean detailed) {
-        Overloads overloads = overloadsOf(type, name);
-        if (overloads.signatures().isEmpty()) {
-            return overloads.complete() ? null : Type.ERROR;
+        List<Method> all = Overloads.of(type, name);
+        boolean complete = !type.hasUnknownMembers();
+        if (all.isEmpty()) {
+            return complete ? null : Type.ERROR;
         }
-        if (detailed && overloads.complete() && overloads.signatures().size() == 1) {
-            Signature only = overloads.signatures().get(0);
-            chooseSignature(at, only, args);
-            checkArguments(name, only, args, argTypes, at);
-            return only.returns();
+        if (detailed && complete && all.size() == 1) {
+            Method only = all.get(0);
+            chooseMethod(at, only, args);
+            checkArguments(name, only.signature(), args, argTypes, at);
+            return only.signature().returns();
         }
-        Signature match = choose(overloads.signatures(), args, argTypes);
+        Method match = chooseAccessible(all, args, argTypes);
         if (match != null) {
-            chooseSignature(at, match, args);
-            return match.returns();
+            chooseMethod(at, match, args);
+            return match.signature().returns();
         }
-        if (overloads.complete() && argTypes.stream().noneMatch(Type::isError)) {
+        if (complete && argTypes.stream().noneMatch(Type::isError)) {
             error(at, "No hay un método '" + name + "' en la clase " + type.name() + " que reciba "
                     + Signature.describe(argTypes));
         }
         return Type.ERROR;
     }
 
+    /** One that cannot be used here is chosen only when no other fits, so that its access is what gets reported. */
+    private Method chooseAccessible(List<Method> all, List<Expr> args, List<Type> argTypes) {
+        List<Method> accessible = all.stream()
+                .filter(m -> AccessRules.allows(m.owner(), m.visibility(), currentClass)).toList();
+        Method match = overloads.choose(accessible, args, argTypes);
+        return match != null ? match : overloads.choose(all, args, argTypes);
+    }
+
     /** A class that declares no constructor only accepts a call without arguments. */
     private void checkConstructor(ClassType type, List<Expr> args, List<Type> argTypes, Node at) {
-        if (type.external()) {
+        if (type.external() || (type.constructors().isEmpty() && args.isEmpty())) {
             return;
         }
-        List<Signature> constructors = type.constructors().isEmpty()
-                ? List.of(new Signature(List.of(), Type.VACIO))
-                : type.constructors();
-        Signature match = choose(constructors, args, argTypes);
+        Method match = chooseAccessible(type.constructors(), args, argTypes);
         if (match != null) {
-            chooseSignature(at, match, args);
+            chooseMethod(at, match, args);
         } else if (argTypes.stream().noneMatch(Type::isError)) {
             error(at, "No hay un constructor de " + type.name() + " que reciba " + Signature.describe(argTypes));
         }
@@ -570,9 +549,9 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
 
     @Override
     public Type visitProgram(Program n) {
-        programSizes = ArraySizes.of(n);
-        declareGlobals(n.declarations());
-        // Pass 2: function and method bodies, and Pig's global variables, in source order.
+        if (programSizes == null) {
+            programSizes = ArraySizes.of(List.of(n));
+        }
         for (Decl d : n.declarations()) {
             if (d instanceof FuncDecl || d instanceof ClassDecl || d instanceof VarDecl) {
                 d.accept(this);
@@ -584,9 +563,7 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
         return Type.VACIO;
     }
 
-    /** Pass 1: type names, then struct fields and class members, then function signatures. */
     private void declareGlobals(List<Decl> declarations) {
-        registerStructs(declarations);
         for (Decl d : declarations) {
             if (d instanceof StructDecl s) {
                 s.accept(this);
@@ -604,33 +581,43 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
         }
     }
 
-    /** Resolves the superclass, the attribute types and the method and constructor signatures (no bodies yet). */
-    private void declareClassMembers(ClassDecl n, ClassType type) {
+    private void linkSuperclass(ClassDecl n, ClassType type) {
         declare(n.name(), Category.CLASE, type, n);
-        if (n.superName() != null) {
-            Optional<Type> parent = types.lookup(n.superName());
-            if (parent.isPresent() && parent.get() instanceof ClassType superclass) {
-                type.setSuperclass(superclass);
-            } else {
-                error(n, "La clase '" + n.superName() + "' no está declarada");
-                type.setSuperclass(new ClassType(n.superName(), true));
-            }
+        if (n.superName() == null) {
+            return;
         }
-        ArraySizes sizes = ArraySizes.of(n);
+        Optional<Type> parent = types.lookup(n.superName());
+        if (parent.isPresent() && parent.get() instanceof ClassType superclass) {
+            type.setSuperclass(superclass);
+        } else {
+            error(n, "La clase '" + n.superName() + "' no está declarada");
+            type.setSuperclass(ClassType.external("", n.superName()));
+        }
+    }
+
+    /** Resolves the attribute types and the method and constructor signatures (no bodies yet). */
+    private void declareClassMembers(ClassDecl n, ClassType type) {
+        ArraySizes sizes = ArraySizes.of(List.of(n));
         for (Member m : n.members()) {
+            Visibility visibility = Visibility.of(m.visibility());
             if (m.decl() instanceof VarDecl field) {
-                Type fieldType = sizes.infer(field.name(), resolve(field.type(), 0), null);
+                Type fieldType = sizes.infer(field.name(), resolve(field.type(), 0), field.init());
                 memberTypes.put(m, fieldType);
-                type.attributes().putIfAbsent(field.name(), fieldType);
+                type.addAttribute(field.name(), fieldType, visibility);
+                if (field.init() != null) {
+                    type.setInitializesAttributes();
+                }
             } else if (m.decl() instanceof FuncDecl method && m.kind() == Member.Kind.CONSTRUCTOR) {
                 memberTypes.put(m, type);
                 returnTypes.put(method, Type.VACIO);
-                type.constructors().add(new Signature(paramTypes(method), Type.VACIO));
+                declaredMethods.put(method,
+                        type.addConstructor(new Signature(paramTypes(method), Type.VACIO), visibility));
             } else if (m.decl() instanceof FuncDecl method) {
                 Type returns = method.returnType() == null ? Type.VACIO : resolve(method.returnType(), 0);
                 memberTypes.put(m, returns);
                 returnTypes.put(method, returns);
-                type.addMethod(method.name(), new Signature(paramTypes(method), returns));
+                declaredMethods.put(method,
+                        type.addMethod(method.name(), new Signature(paramTypes(method), returns), visibility));
             }
         }
     }
@@ -661,7 +648,16 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
             }
         }
         for (Member m : n.members()) {
+            if (m.decl() instanceof VarDecl field && field.init() != null) {
+                initializeAttribute(field, memberTypes.get(m));
+            }
+        }
+        checkConstructors(n, type);
+        for (Member m : n.members()) {
             if (m.decl() instanceof FuncDecl f) {
+                if (m.kind() == Member.Kind.METODO) {
+                    OverrideRules.check(declaredMethods.get(f), m.override()).forEach(problem -> error(m, problem));
+                }
                 f.accept(this);
             }
         }
@@ -670,8 +666,40 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
         return type;
     }
 
+    private void initializeAttribute(VarDecl field, Type type) {
+        Type value = valueFor(type, field.init(), field.name(), List.of());
+        checkAssignable(type, value, field.init(), field);
+    }
+
+    /** Each constructor, and the default one of a class that declares none, starts by calling another one. */
+    private void checkConstructors(ClassDecl n, ClassType type) {
+        String problem = ConstructorRules.checkImplicitSuper(type);
+        if (type.constructors().isEmpty() && problem != null) {
+            error(n, problem);
+        }
+        for (Member m : n.members()) {
+            if (m.kind() != Member.Kind.CONSTRUCTOR || !(m.decl() instanceof FuncDecl constructor)) {
+                continue;
+            }
+            if (!constructor.name().equals(n.name())) {
+                error(m, "El constructor '" + constructor.name() + "' debe llamarse como la clase, '" + n.name() + "'");
+            }
+            Call explicit = ConstructorRules.explicitCall(constructor);
+            if (explicit != null) {
+                constructorCalls.add(explicit);
+            } else if (problem != null) {
+                error(m, problem);
+            }
+        }
+    }
+
     @Override
     public Type visitMember(Member n) {
+        return Type.VACIO;
+    }
+
+    @Override
+    public Type visitPackageDecl(PackageDecl n) {
         return Type.VACIO;
     }
 
@@ -732,7 +760,7 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
         }
         statements(n.body());
         symbols.exit();
-        if (currentReturn != Type.VACIO && !currentReturn.isError() && !alwaysReturns(n.body())) {
+        if (currentReturn != Type.VACIO && !currentReturn.isError() && !FlowAnalysis.alwaysReturns(n.body())) {
             error(n, "La función '" + n.name() + "' debe retornar un valor de tipo " + currentReturn.name()
                     + " en todos sus caminos");
         }
@@ -755,8 +783,39 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
         return declareVariable(n, Category.VARIABLE);
     }
 
+    /** Sizes written in a declaration. Each wrong one is reported once and left as unknown. */
+    private List<Integer> sizesOf(VarDecl n, boolean inStruct) {
+        List<Integer> sizes = new ArrayList<>();
+        for (Expr size : n.sizes()) {
+            BigInteger value = ConstantExpressions.valueOf(size);
+            boolean known = value != null && ConstantExpressions.inRange(value) && value.signum() >= 0;
+            if (known) {
+                visit(size);
+            } else if (value != null && !ConstantExpressions.inRange(value)) {
+                error(size, "El tamaño del arreglo '" + n.name() + "' está fuera de rango: " + value);
+            } else if (value != null) {
+                error(size, "El tamaño del arreglo '" + n.name() + "' no puede ser negativo: " + value);
+            } else if (inStruct) {
+                error(size, "El tamaño del arreglo '" + n.name()
+                        + "' debe ser una expresión entera constante, porque está dentro de una estructura");
+            } else {
+                checkSize(size);
+            }
+            sizes.add(known ? value.intValue() : ArrayType.UNKNOWN_SIZE);
+        }
+        return sizes;
+    }
+
+    private void checkSize(Expr size) {
+        Type type = visit(size);
+        if (!types.isAssignable(Type.ENTERO, type)) {
+            error(size, "Operación inválida: el tamaño del arreglo debe ser entero, pero es " + type.name());
+        }
+    }
+
     private Type declareVariable(VarDecl n, Category category) {
         Type type;
+        List<Integer> sizes = List.of();
         if (n.type() == null) {
             // Pig "esto x : expr": the type is inferred from the value. "esto x : Persona" names a type instead.
             if (n.init() instanceof Var v && symbols.lookup(v.name()).isEmpty() && types.lookup(v.name()).isPresent()) {
@@ -767,16 +826,19 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
         } else {
             type = resolve(n.type(), n.sizes().size());
             if (type instanceof ArrayType array) {
+                sizes = sizesOf(n, category == Category.CAMPO);
                 type = language == Language.ZETARIANO
-                        ? ArraySizes.of(currentFunction).infer(n.name(), array, n.init())
-                        : array.withSizes(n.sizes());
+                        ? ArraySizes.of(currentFunction == null ? List.of() : List.of(currentFunction))
+                                .infer(n.name(), array, n.init())
+                        : array.withSizes(sizes);
             }
             if (n.init() != null) {
-                Type value = valueFor(type, n.init(), n.name(), n.sizes());
+                Type value = valueFor(type, n.init(), n.name(), sizes);
                 checkAssignable(type, value, n.init(), n);
             }
         }
         declare(n.name(), category, type, n);
+        declaredTypes.put(n, type);
         return type;
     }
 
@@ -956,6 +1018,13 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
 
     @Override
     public Type visitUnary(Unary n) {
+        if (n.op() == Unary.Op.NEGATIVO && n.operand() instanceof Literal literal
+                && literal.kind() == Literal.Kind.ENTERO) {
+            // The sign counts for the range: -2147483648 is valid.
+            checkRange(ConstantExpressions.valueOf(n), n);
+            expressionTypes.put(literal, Type.ENTERO);
+            return Type.ENTERO;
+        }
         Type operand = visit(n.operand());
         Type result = types.unary(n.op(), operand);
         if (result.isError() && !operand.isError()) {
@@ -964,8 +1033,18 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
         return result;
     }
 
+    private void checkRange(BigInteger value, Node at) {
+        if (!ConstantExpressions.inRange(value)) {
+            error(at, "El número entero " + value + " está fuera de rango: debe estar entre " + Integer.MIN_VALUE
+                    + " y " + Integer.MAX_VALUE);
+        }
+    }
+
     @Override
     public Type visitLiteral(Literal n) {
+        if (n.kind() == Literal.Kind.ENTERO) {
+            checkRange(ConstantExpressions.valueOf(n), n);
+        }
         return switch (n.kind()) {
             case ENTERO -> Type.ENTERO;
             case FLOTANTE -> Type.FLOTANTE;
@@ -983,18 +1062,30 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
             if (symbol.get().category() == Category.ATRIBUTO) {
                 attributes.add(n);
             }
-            return symbol.get().type();
+            return symbol.get().category() == Category.ATRIBUTO
+                    ? programSizes.recheck(n.name(), symbol.get().type()) : symbol.get().type();
         }
         if (currentClass != null) {
             // An attribute inherited from a superclass.
-            Type inherited = currentClass.lookupAttribute(n.name());
+            Attribute inherited = currentClass.findAttribute(n.name());
             if (inherited != null) {
                 attributes.add(n);
-                return inherited;
+                checkAccess(inherited, n);
+                return programSizes.recheck(n.name(), inherited.type());
+            }
+            if (currentClass.hasUnknownMembers()) {
+                return Type.ERROR;
             }
         }
         error(n, "'" + n.name() + "' no está declarado");
         return Type.ERROR;
+    }
+
+    private void checkAccess(Attribute attribute, Node at) {
+        if (!AccessRules.allows(attribute.owner(), attribute.visibility(), currentClass)) {
+            error(at, AccessRules.message("El atributo '" + attribute.name() + "'", attribute.owner(),
+                    attribute.visibility(), currentClass));
+        }
     }
 
     @Override
@@ -1004,12 +1095,15 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
             return Type.ERROR;
         }
         if (target instanceof ClassType c) {
-            Type attribute = c.lookupAttribute(n.field());
+            Attribute attribute = c.findAttribute(n.field());
             if (attribute == null) {
-                error(n, "El atributo '" + n.field() + "' no está declarado en la clase " + c.name());
+                if (!c.hasUnknownMembers()) {
+                    error(n, "El atributo '" + n.field() + "' no está declarado en la clase " + c.name());
+                }
                 return Type.ERROR;
             }
-            return programSizes.recheck(n.field(), attribute);
+            checkAccess(attribute, n);
+            return programSizes.recheck(n.field(), attribute.type());
         }
         if (!(target instanceof StructType struct)) {
             error(n, "Operación inválida: " + target.name() + " no es una estructura y no tiene el campo '"
@@ -1028,7 +1122,7 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
     public Type visitIndex(Index n) {
         Type target = visit(n.target());
         Type index = visit(n.index());
-        if (!index.isError() && index != Type.ENTERO) {
+        if (!types.isAssignable(Type.ENTERO, index)) {
             error(n.index(), "Operación inválida: el índice debe ser entero, pero es " + index.name());
         }
         if (target.isError()) {
@@ -1045,7 +1139,7 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
     /** Only a constant index against a known size; anything else is left to execution. */
     private void checkBounds(ArrayType array, Index n) {
         int size = array.sizes().get(0);
-        BigInteger index = ArraySizes.constant(n.index());
+        BigInteger index = ConstantExpressions.valueOf(n.index());
         String name = ArraySizes.nameOf(n.target());
         if (size == ArrayType.UNKNOWN_SIZE || index == null || name == null) {
             return;
@@ -1059,21 +1153,14 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
     @Override
     public Type visitCall(Call n) {
         List<Type> argTypes = visitAll(n.args());
-        if (n.name().equals("super") || n.name().equals("this")) {
-            // Constructor call super(...) or this(...).
-            boolean isSuper = n.name().equals("super");
-            if (currentClass == null || (isSuper && currentClass.superclass() == null)) {
-                error(n, "'" + n.name() + "' no está declarado");
-                return Type.ERROR;
-            }
-            checkConstructor(isSuper ? currentClass.superclass() : currentClass, n.args(), argTypes, n);
-            return Type.VACIO;
+        if (ConstructorRules.isConstructorCall(n)) {
+            return callConstructor(n, argTypes);
         }
         Optional<Symbol> symbol = symbols.lookup(n.name());
         if (symbol.isPresent() && symbol.get().category() == Category.FUNCION) {
             Signature signature = functions.get(n.name());
             if (signature != null) {
-                chooseSignature(n, signature, n.args());
+                typeLists(signature, n.args());
                 checkArguments(n.name(), signature, n.args(), argTypes, n);
             }
             return symbol.get().type();
@@ -1087,6 +1174,20 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
         }
         error(n, "La función '" + n.name() + "' no está declarada");
         return Type.ERROR;
+    }
+
+    /** {@code super(...)} or {@code this(...)}. */
+    private Type callConstructor(Call n, List<Type> argTypes) {
+        boolean isSuper = n.name().equals("super");
+        if (currentClass == null || (isSuper && currentClass.superclass() == null)) {
+            error(n, "'" + n.name() + "' no está declarado");
+            return Type.ERROR;
+        }
+        if (!constructorCalls.contains(n)) {
+            error(n, "'" + n.name() + "(...)' solo puede ser la primera sentencia de un constructor");
+        }
+        checkConstructor(isSuper ? currentClass.superclass() : currentClass, n.args(), argTypes, n);
+        return Type.VACIO;
     }
 
     @Override
@@ -1143,9 +1244,6 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
         Type b = visit(n.otherwise());
         if (a.isError() || b.isError()) {
             return Type.ERROR;
-        }
-        if (a.isNumeric() && b.isNumeric()) {
-            return a == Type.ENTERO && b == Type.ENTERO ? Type.ENTERO : Type.FLOTANTE;
         }
         if (types.isAssignable(a, b)) {
             return withoutSizes(a);
@@ -1206,10 +1304,7 @@ public class SemanticAnalyzer implements AstVisitor<Type> {
     public Type visitNewArray(NewArray n) {
         Type element = resolve(n.element(), 0);
         for (Expr size : n.sizes()) {
-            Type t = visit(size);
-            if (!t.isError() && t != Type.ENTERO) {
-                error(size, "Operación inválida: el tamaño del arreglo debe ser entero, pero es " + t.name());
-            }
+            checkSize(size);
         }
         return element.isError() ? Type.ERROR : new ArrayType(element, n.sizes().size());
     }

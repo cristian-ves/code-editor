@@ -16,18 +16,33 @@ class ProcessExecutor {
 
     enum Outcome { FINISHED, TIMEOUT, OUTPUT_LIMIT }
 
-    /** {@code output} joins the standard output and the errors; {@code exitCode} only counts when it finished. */
+    /** {@code exitCode} only counts when it finished. */
     record Result(Outcome outcome, String output, int exitCode) {
     }
 
-    /** @throws IOException if the command cannot be started */
+    /**
+     * The output joins the standard output and the errors.
+     *
+     * @throws IOException if the command cannot be started
+     */
     Result execute(List<String> command, Path directory, Path input, Duration limit, int maxBytes)
             throws IOException, InterruptedException {
-        Process process = new ProcessBuilder(command)
-                .directory(directory.toFile())
-                .redirectInput(input.toFile())
-                .redirectErrorStream(true)
-                .start();
+        return execute(builder(command, directory, input).redirectErrorStream(true), limit, maxBytes);
+    }
+
+    /** Same, but the standard error goes to the file {@code errors}. */
+    Result execute(List<String> command, Path directory, Path input, Path errors, Duration limit, int maxBytes)
+            throws IOException, InterruptedException {
+        return execute(builder(command, directory, input).redirectError(errors.toFile()), limit, maxBytes);
+    }
+
+    private static ProcessBuilder builder(List<String> command, Path directory, Path input) {
+        return new ProcessBuilder(command).directory(directory.toFile()).redirectInput(input.toFile());
+    }
+
+    private static Result execute(ProcessBuilder builder, Duration limit, int maxBytes)
+            throws IOException, InterruptedException {
+        Process process = builder.start();
         try {
             OutputReader reader = new OutputReader(process, maxBytes);
             reader.start();

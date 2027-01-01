@@ -123,10 +123,8 @@ public class YAstBuilder extends YParserBaseVisitor<Node> {
 
     @Override
     public Node visitVariableDeclaration(VariableDeclarationContext ctx) {
-        List<Integer> sizes = new ArrayList<>();
-        for (TerminalNode size : ctx.INT_LITERAL()) {
-            sizes.add(Integer.parseInt(size.getText()));
-        }
+        List<Expr> sizes = new ArrayList<>();
+        ctx.arraySize().forEach(size -> sizes.add(expr(size.expression())));
         Token name = ctx.IDENTIFIER().getSymbol();
         return new VarDecl(typeRef(ctx.type(), 0), name.getText(), sizes, expr(ctx.expression()),
                 line(name), col(name));

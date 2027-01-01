@@ -37,7 +37,7 @@ class WorkspaceCompiler {
                 "Extensión no reconocida: '" + entryPath + "'. Use .y, .z o .pig."));
 
         return new Compilation(language,
-                Compiler.compile(source, language, new WorkspaceImportResolver(files, entry)));
+                Compiler.compile(source, language, entry, new WorkspaceImportResolver(files)));
     }
 
     /** Uses '/' between folders and drops a leading "./" or "/", so that both sides of a lookup match. */

@@ -3,12 +3,12 @@ import { MSG } from '../messages'
 import type { CompileError, CompileResponse, QuadrupleRow, ResultTab, SymbolRow, TypeRow } from '../model/types'
 import { useExecution } from '../state/executionContext'
 import { AstView } from './AstView'
-import { CCodeView } from './CCodeView'
 import { ConsoleView } from './ConsoleView'
 import { ErrorList } from './ErrorList'
+import { GeneratedCodeView } from './GeneratedCodeView'
 import { ResultTable, type Column } from './ResultTable'
 
-const TABS: readonly ResultTab[] = ['ast', 'symbols', 'types', 'quadruples', 'c', 'console', 'errors']
+const TABS: readonly ResultTab[] = ['ast', 'symbols', 'types', 'quadruples', 'c', 'riscv', 'console', 'errors']
 
 const SYMBOL_COLUMNS: readonly Column<SymbolRow>[] = [
   { header: MSG.columns.name, cell: (row) => row.name, kind: 'code' },
@@ -68,7 +68,8 @@ function TabBody({ tab, result, onRun }: { tab: Exclude<ResultTab, 'errors'>; re
         <p className="panel-empty">{MSG.noQuadruples}</p>
       )
     case 'c':
-      return <CCodeView result={result} />
+    case 'riscv':
+      return <GeneratedCodeView result={result} target={tab} />
     case 'console':
       return <ConsoleView result={result} onRun={onRun} />
   }

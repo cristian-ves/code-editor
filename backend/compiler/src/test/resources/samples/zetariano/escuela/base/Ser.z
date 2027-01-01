@@ -1,0 +1,13 @@
+package escuela.base;
+
+public class Ser {
+  protected boolean activo;
+
+  public Ser() {
+    activo = true;
+  }
+
+  public String toString() {
+    return "ser";
+  }
+}

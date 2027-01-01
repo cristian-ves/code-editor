@@ -10,25 +10,44 @@ void native_float_to_string() {
     P = P - 2;
     t2 = -t2;
 L1:
-    t4 = (int)t2;
+    if (t2 <= 1.0e300) goto L2;
+    stack[(int)t3] = 105;
+    P = P + 2;
+    native_put();
+    P = P - 2;
+    stack[(int)t3] = 110;
+    P = P + 2;
+    native_put();
+    P = P - 2;
+    stack[(int)t3] = 102;
+    P = P + 2;
+    native_put();
+    P = P - 2;
+    goto L5;
+L2:
+    stack[(int)t3] = t2;
+    P = P + 2;
+    native_truncate();
+    t4 = stack[(int)P];
+    P = P - 2;
     t5 = t2 - t4;
     t5 = t5 * 10000;
-    t5 = t5 + 0.5f;
+    t5 = t5 + 0.5;
     t5 = (int)t5;
-    if (t5 < 10000) goto L2;
+    if (t5 < 10000) goto L3;
     t4 = t4 + 1;
     t5 = 0;
-L2:
+L3:
     stack[(int)t3] = t4;
     P = P + 2;
-    native_append_int();
+    native_append_number();
     P = P - 2;
     stack[(int)t3] = 46;
     P = P + 2;
     native_put();
     P = P - 2;
     t6 = 1000;
-L3:
+L4:
     t7 = (int)t5 / (int)t6;
     t7 = t7 + 48;
     stack[(int)t3] = t7;
@@ -37,7 +56,8 @@ L3:
     P = P - 2;
     t5 = (int)t5 % (int)t6;
     t6 = t6 / 10;
-    if (t5 > 0) goto L3;
+    if (t5 > 0) goto L4;
+L5:
     stack[(int)t3] = -1;
     P = P + 2;
     native_put();

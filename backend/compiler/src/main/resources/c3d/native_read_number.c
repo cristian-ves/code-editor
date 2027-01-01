@@ -51,6 +51,10 @@ L7:
     if (t8 != -1) goto L8;
     if (t6 == 0) goto L8;
     t5 = t5 * t4;
+    if (t2 == 1) goto L9;
+    if (t5 > 2147483647) goto L8;
+    if (t5 < -2147483648.0) goto L8;
+L9:
     stack[(int)P] = t5;
     return;
 L8:

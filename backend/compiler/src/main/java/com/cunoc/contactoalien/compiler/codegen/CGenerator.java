@@ -4,6 +4,9 @@ import com.cunoc.contactoalien.compiler.ir.IrFunction;
 import com.cunoc.contactoalien.compiler.ir.IrProgram;
 import com.cunoc.contactoalien.compiler.ir.Quadruple;
 import com.cunoc.contactoalien.compiler.ir.ThreeAddressCode;
+import com.cunoc.contactoalien.compiler.layout.FunctionNames;
+import com.cunoc.contactoalien.compiler.layout.RowViews;
+import com.cunoc.contactoalien.compiler.layout.UnsupportedCodeException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -15,7 +18,8 @@ public final class CGenerator {
 
     private final IrProgram program;
     private final NativeLibrary natives = new NativeLibrary();
-    private final StringPool strings = new StringPool();
+    private final MethodDispatch dispatch;
+    private final StringPool strings;
     private final InitialValues initialValues = new InitialValues(natives);
     private final FunctionNames names;
     private final List<QuadrupleTranslator> translators;
@@ -27,8 +31,10 @@ public final class CGenerator {
         lastTemporary = program.temporaries();
         lastLabel = program.labels();
         names = new FunctionNames(program);
+        dispatch = new MethodDispatch(program, StringPool.EMPTY + 1);
+        strings = new StringPool(dispatch);
         translators = List.of(new StringTranslator(), new ArithmeticTranslator(), new ControlFlowTranslator(),
-                new DefaultTranslator(), new CallTranslator(names), new ArrayTranslator(initialValues),
+                new DefaultTranslator(), new CallTranslator(names, dispatch), new ArrayTranslator(initialValues),
                 new ObjectTranslator(initialValues), new InputOutputTranslator());
     }
 
@@ -51,6 +57,7 @@ public final class CGenerator {
                 functions.add(new CFunction(names.of(f), translate(f)));
             }
         }
+        functions.addAll(dispatch.function(program.functions(), names));
         List<CFunction> support = new ArrayList<>(List.of(strings.initializer()));
         support.addAll(natives.functions());
         support.addAll(initialValues.functions());

@@ -1,10 +1,11 @@
 package com.cunoc.contactoalien.compiler.codegen;
 
-import com.cunoc.contactoalien.compiler.codegen.RowViews.View;
 import com.cunoc.contactoalien.compiler.ir.Quadruple;
 import com.cunoc.contactoalien.compiler.syntax.Language;
-import com.cunoc.contactoalien.compiler.types.Type;
+import com.cunoc.contactoalien.compiler.layout.RowViews.View;
+import com.cunoc.contactoalien.compiler.layout.UnsupportedCodeException;
 import com.cunoc.contactoalien.compiler.types.Type.ArrayType;
+import com.cunoc.contactoalien.compiler.types.Type;
 import java.util.ArrayList;
 import java.util.List;
 

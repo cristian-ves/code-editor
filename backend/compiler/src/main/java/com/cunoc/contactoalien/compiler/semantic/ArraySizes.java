@@ -15,7 +15,7 @@ import java.util.Map;
  * a variable can be given another array later, so a size is known only when every array assigned to that name has the
  * same literal size.
  */
-final class ArraySizes {
+public final class ArraySizes {
 
     /** An array stored after {@code depth} indexes; {@code sizes} is empty when it is not a {@code new T[n]}. */
     private record Assigned(int depth, List<Integer> sizes) {
@@ -23,10 +23,10 @@ final class ArraySizes {
 
     private final Map<String, List<Assigned>> assigned = new HashMap<>();
 
-    /** Collects every assignment inside {@code root} by the name of the variable, field or attribute assigned. */
-    static ArraySizes of(Node root) {
+    /** Collects every assignment inside {@code roots} by the name of the variable, field or attribute assigned. */
+    public static ArraySizes of(List<? extends Node> roots) {
         ArraySizes result = new ArraySizes();
-        result.collect(root);
+        result.collect(roots);
         return result;
     }
 
@@ -71,24 +71,12 @@ final class ArraySizes {
         List<Integer> sizes = new ArrayList<>();
         if (value instanceof NewArray created) {
             for (Expr size : created.sizes()) {
-                BigInteger constant = constant(size);
-                boolean valid = constant != null && constant.signum() >= 0 && constant.bitLength() < Integer.SIZE;
+                BigInteger constant = ConstantExpressions.valueOf(size);
+                boolean valid = constant != null && constant.signum() >= 0 && ConstantExpressions.inRange(constant);
                 sizes.add(valid ? constant.intValue() : ArrayType.UNKNOWN_SIZE);
             }
         }
         return sizes;
-    }
-
-    /** Value of an integer literal or a negated one, or null for any other expression. */
-    static BigInteger constant(Expr e) {
-        if (e instanceof Literal literal && literal.kind() == Literal.Kind.ENTERO) {
-            return new BigInteger(literal.text());
-        }
-        if (e instanceof Unary u && u.op() == Unary.Op.NEGATIVO && u.operand() instanceof Literal literal
-                && literal.kind() == Literal.Kind.ENTERO) {
-            return new BigInteger(literal.text()).negate();
-        }
-        return null;
     }
 
     /** Name of the variable, field or attribute that holds an array, ignoring indexes; null if it has none. */

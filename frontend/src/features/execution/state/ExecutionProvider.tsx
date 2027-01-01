@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { CompileRequestError, CompilerUnavailableError, type CompilerApi } from '../data/CompilerApi'
 import { MSG } from '../messages'
-import type { CompileError } from '../model/types'
+import { generatedCode, type CompileError, type RunTarget } from '../model/types'
 import { ExecutionContext, type ExecutionActions, type ExecutionState } from './executionContext'
 
 const initialState: ExecutionState = {
@@ -9,6 +9,8 @@ const initialState: ExecutionState = {
   entry: null,
   result: null,
   execution: null,
+  executedIn: 'c',
+  target: 'c',
   input: '',
   live: null,
   tab: 'ast',
@@ -19,8 +21,9 @@ const initialState: ExecutionState = {
 export function ExecutionProvider({ api, children }: { api: CompilerApi; children: ReactNode }) {
   const [state, setState] = useState(initialState)
   const validation = useRef<AbortController | null>(null)
-  // The run reads the input when it starts, without depending on the state.
+  // The run reads the input and the target when it starts, without depending on the state.
   const input = useRef(initialState.input)
+  const target = useRef<RunTarget>(initialState.target)
 
   useEffect(() => () => validation.current?.abort(), [])
 
@@ -34,6 +37,7 @@ export function ExecutionProvider({ api, children }: { api: CompilerApi; childre
 
   const run = useCallback<ExecutionActions['run']>(
     async (entry, files) => {
+      const executedIn = target.current
       setState((current) => ({ ...current, status: 'running', toast: null }))
       try {
         const result = await api.compile({ entry, files })
@@ -41,12 +45,12 @@ export function ExecutionProvider({ api, children }: { api: CompilerApi; childre
         const failed = result.errors.length > 0
         const isProgram = entry.toLowerCase().endsWith('.pig')
         const tab = failed ? 'errors' : isProgram ? 'console' : 'ast'
-        const runs = !failed && result.cCode !== ''
+        const runs = !failed && generatedCode(result, executedIn).code !== ''
         const live = { entry, errors: result.errors, status: 'done' as const }
         const status = runs ? 'running' : 'done'
-        setState((current) => ({ ...current, status, entry, result, execution: null, live, tab }))
+        setState((current) => ({ ...current, status, entry, result, execution: null, executedIn, live, tab }))
         if (!runs) return
-        const execution = await api.run({ entry, files, input: input.current })
+        const execution = await api.run({ entry, files, input: input.current, target: executedIn })
         setState((current) => ({ ...current, status: 'done', execution }))
       } catch (error) {
         if (error instanceof CompileRequestError) fail(error.message)
@@ -91,6 +95,10 @@ export function ExecutionProvider({ api, children }: { api: CompilerApi; childre
       setInput: (text) => {
         input.current = text
         setState((current) => ({ ...current, input: text }))
+      },
+      setTarget: (next) => {
+        target.current = next
+        setState((current) => ({ ...current, target: next }))
       },
       showTab: (tab) => setState((current) => ({ ...current, tab })),
       dismissToast: () => setState((current) => ({ ...current, toast: null })),

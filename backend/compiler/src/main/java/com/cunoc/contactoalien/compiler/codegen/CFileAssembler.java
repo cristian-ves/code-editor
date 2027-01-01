@@ -7,7 +7,7 @@ import java.util.List;
 final class CFileAssembler {
 
     static final int STACK_SIZE = 200_000;
-    /** Below 2^24, so that every address is exact in a float. */
+    /** Every position is a double, which holds any entero and any address without losing digits. */
     static final int HEAP_SIZE = 4_000_000;
     private static final int TEMPORARIES_PER_LINE = 15;
 
@@ -34,7 +34,7 @@ final class CFileAssembler {
         file.append("#include <stdio.h>\n#include <stdlib.h>\n\n");
         file.append("#define STACK_SIZE ").append(STACK_SIZE).append('\n');
         file.append("#define HEAP_SIZE ").append(HEAP_SIZE).append("\n\n");
-        file.append("float stack[STACK_SIZE];\nfloat heap[HEAP_SIZE];\nfloat P;\nfloat H;\n");
+        file.append("double stack[STACK_SIZE];\ndouble heap[HEAP_SIZE];\ndouble P;\ndouble H;\ndouble M;\n");
         declareTemporaries(file, temporaries);
         file.append('\n');
         functions.forEach(f -> file.append(f.prototype()));
@@ -49,7 +49,7 @@ final class CFileAssembler {
             for (int i = first; i < first + TEMPORARIES_PER_LINE && i <= count; i++) {
                 names.add("t" + i);
             }
-            file.append("float ").append(String.join(", ", names)).append(";\n");
+            file.append("double ").append(String.join(", ", names)).append(";\n");
         }
     }
 }

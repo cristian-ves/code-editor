@@ -64,6 +64,15 @@ export function targetFolderOf(nodes: readonly FileNode[], id: NodeId | null): N
   return node.kind === 'folder' ? node.id : node.parentId
 }
 
+/** Paths, relative to folderId, of the folders under it that have nothing inside. */
+export function emptyFoldersUnder(nodes: readonly FileNode[], folderId: NodeId | null): string[] {
+  const base = folderId === null ? '' : `${pathOf(nodes, folderId)}/`
+  return folders(nodes)
+    .filter((folder) => folder.id !== folderId && (folderId === null || isSameOrInside(nodes, folder.id, folderId)))
+    .filter((folder) => childrenOf(nodes, folder.id).length === 0)
+    .map((folder) => pathOf(nodes, folder.id).slice(base.length))
+}
+
 /**
  * Every file under folderId (null = whole workspace), with paths relative to that folder. A file with an entry in
  * drafts gives that text instead of its saved content.

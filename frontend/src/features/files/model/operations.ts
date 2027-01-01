@@ -45,6 +45,36 @@ export function removeNode(nodes: readonly FileNode[], id: NodeId): FileNode[] {
   return nodes.filter((item) => !isSameOrInside(nodes, item.id, id))
 }
 
+/** The nodes with the folders of a path added under parentId, and the last of them; null if a name cannot be used. */
+function withFolders(
+  nodes: readonly FileNode[],
+  parentId: NodeId | null,
+  path: readonly string[],
+  newId: IdFactory,
+): { nodes: readonly FileNode[]; folderId: NodeId | null } | null {
+  let next = nodes
+  let folderId = parentId
+  for (const name of path) {
+    const existing = findChildByName(next, folderId, name)
+    if (existing?.kind === 'file') return null
+    if (existing) folderId = existing.id
+    else if (validateName(next, { name, kind: 'folder', parentId: folderId })) return null
+    else {
+      const folder: FileNode = { kind: 'folder', id: newId(), name, parentId: folderId }
+      next = [...next, folder]
+      folderId = folder.id
+    }
+  }
+  return { nodes: next, folderId }
+}
+
+/** Adds the folders of the given paths to the root. A path with an invalid name is left out. */
+export function createFolders(nodes: readonly FileNode[], paths: readonly string[], newId: IdFactory): FileNode[] {
+  let next = nodes
+  for (const path of paths) next = withFolders(next, null, path.split('/').filter(Boolean), newId)?.nodes ?? next
+  return [...next]
+}
+
 /**
  * Adds files under parentId, creating the folders of their paths. A file whose path already exists gets the new
  * content. A path with an invalid name, or that clashes with a node of the other kind, is returned in skipped.
@@ -61,26 +91,13 @@ export function importFiles(
   for (const file of files) {
     const parts = file.path.split('/').filter(Boolean)
     const fileName = parts.pop()
-    let folderId = parentId
-    let clash = !fileName
-
-    for (const part of parts) {
-      if (clash) break
-      const existing = findChildByName(next, folderId, part)
-      if (existing?.kind === 'file') clash = true
-      else if (existing) folderId = existing.id
-      else if (validateName(next, { name: part, kind: 'folder', parentId: folderId })) clash = true
-      else {
-        const folder: FileNode = { kind: 'folder', id: newId(), name: part, parentId: folderId }
-        next = [...next, folder]
-        folderId = folder.id
-      }
-    }
-    if (clash || !fileName) {
+    const target = fileName ? withFolders(next, parentId, parts, newId) : null
+    if (!fileName || !target) {
       skipped.push(file.path)
       continue
     }
-
+    next = [...target.nodes]
+    const { folderId } = target
     const existing = findChildByName(next, folderId, fileName)
     if (existing?.kind === 'folder') skipped.push(file.path)
     else if (existing) next = next.map((item) => (item.id === existing.id ? { ...existing, content: file.content } : item))

@@ -26,7 +26,9 @@ export interface FilesActions {
   setDraft(id: NodeId, content: string): void
   /** Saves the draft of a file, if it has one. */
   saveFile(id: NodeId): Promise<void>
-  /** Downloads a file, or a folder as .zip; null downloads the whole workspace. */
+  /** Saves every draft. */
+  saveAll(): Promise<void>
+  /** Downloads a file, or a folder as .zip, as the editor shows it; null downloads the whole workspace. */
   download(id: NodeId | null): Promise<void>
 }
 

@@ -22,6 +22,14 @@ export const MSG = {
   unsavedCount: (n: number) => (n === 1 ? '1 archivo sin guardar' : `${n} archivos sin guardar`),
   fileCount: (n: number) => `${n} ${n === 1 ? 'archivo' : 'archivos'}`,
 
+  save: 'Guardar',
+  saveTip: 'Guardar el archivo seleccionado (Ctrl+S)',
+  nothingToSave: 'El archivo seleccionado no tiene cambios sin guardar',
+  saveAll: 'Guardar todo',
+  saveAllTip: (n: number) =>
+    `Guardar ${n === 1 ? 'el archivo con cambios' : `los ${n} archivos con cambios`} (Ctrl+Mayús+S)`,
+  nothingToSaveAll: 'No hay cambios sin guardar',
+
   menu: {
     newFile: 'Nuevo archivo',
     newFolder: 'Nueva carpeta',
@@ -52,7 +60,9 @@ export const MSG = {
   moved: (name: string, where: string) => `Se movió ${name} a ${where}`,
   deleted: (name: string) => `Se eliminó ${name}`,
   saved: (name: string) => `Se guardó ${name}`,
-  downloaded: (name: string) => `Se descargó ${name}`,
+  savedAll: (n: number) => (n === 1 ? 'Se guardó 1 archivo' : `Se guardaron ${n} archivos`),
+  downloaded: (name: string, unsaved: boolean) =>
+    unsaved ? `Se descargó ${name} con los cambios que aún no has guardado` : `Se descargó ${name}`,
   opened: (count: number, left: number) =>
     (count === 1 ? 'Se abrió 1 archivo' : `Se abrieron ${count} archivos`) +
     (left === 0 ? '' : left === 1 ? '; se omitió 1' : `; se omitieron ${left}`),

@@ -54,8 +54,8 @@ function hasMessage(body: unknown): body is { message: string } {
 
 function isCompileResponse(body: unknown): body is CompileResponse {
   if (!hasErrors(body)) return false
-  const { quadruples, cCode } = body as { quadruples?: unknown; cCode?: unknown }
-  return Array.isArray(quadruples) && typeof cCode === 'string'
+  const { quadruples, cCode, riscvCode } = body as { quadruples?: unknown; cCode?: unknown; riscvCode?: unknown }
+  return Array.isArray(quadruples) && typeof cCode === 'string' && typeof riscvCode === 'string'
 }
 
 function isRunResponse(body: unknown): body is RunResponse {

@@ -29,7 +29,7 @@ public sealed interface Node {
     // ---------------------------------------------------------------- structure
 
     /**
-     * A source file: top-level declarations (Y: structs and functions; Zetariano: imports and its class; Pig: imports
+     * A source file: top-level declarations (Y: structs and functions; Zetariano: package, imports and its class; Pig: imports
      * and VARIABILES) and the main body (Pig: MAIOR section; empty in Y and Zetariano).
      */
     record Program(List<Decl> declarations, List<Stmt> body, int line, int column) implements Node {
@@ -64,6 +64,11 @@ public sealed interface Node {
     }
 
     // ---------------------------------------------------------------- declarations
+
+    /** Zetariano: {@code package escuela.modelos;}. */
+    record PackageDecl(String name, int line, int column) implements Decl {
+        public <R> R accept(AstVisitor<R> v) { return v.visitPackageDecl(this); }
+    }
 
     /**
      * Zetariano and Pig: {@code import}. In Pig it names a file ({@code file} true, e.g. "modelos/Persona.z") or a
@@ -101,7 +106,7 @@ public sealed interface Node {
      * {@code type name[size]... = init}; {@code sizes} empty for scalars, {@code init} may be null.
      * {@code type} is null when the type is inferred from {@code init} (Pig: {@code esto x : expr}).
      */
-    record VarDecl(TypeRef type, String name, List<Integer> sizes, Expr init, int line, int column)
+    record VarDecl(TypeRef type, String name, List<Expr> sizes, Expr init, int line, int column)
             implements Decl, Stmt {
         public <R> R accept(AstVisitor<R> v) { return v.visitVarDecl(this); }
     }

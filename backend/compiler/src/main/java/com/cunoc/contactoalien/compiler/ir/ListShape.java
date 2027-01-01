@@ -35,12 +35,4 @@ final class ListShape {
         }
         return sizes;
     }
-
-    /** The declared sizes, or an empty list when some of them is unknown. */
-    static List<String> declared(Type type) {
-        if (!(type instanceof ArrayType array) || array.sizes().contains(ArrayType.UNKNOWN_SIZE)) {
-            return List.of();
-        }
-        return array.sizes().stream().map(String::valueOf).toList();
-    }
 }

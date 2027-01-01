@@ -9,21 +9,18 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
 
-/** Reads imported files from the directory of the compiled file. */
+/** Reads imported files from the root folder of the project. */
 final class DiskImportResolver implements ImportResolver {
 
-    private final Path baseDir;
+    private final Path root;
 
-    DiskImportResolver(Path baseDir) {
-        this.baseDir = baseDir;
+    DiskImportResolver(Path root) {
+        this.root = root;
     }
 
     @Override
-    public Optional<String> resolve(String relativePath) throws IOException {
-        if (baseDir == null) {
-            return Optional.empty();
-        }
-        Path file = baseDir.resolve(relativePath);
+    public Optional<String> resolve(String path) throws IOException {
+        Path file = root.resolve(path);
         if (!Files.isRegularFile(file)) {
             return Optional.empty();
         }
@@ -32,10 +29,10 @@ final class DiskImportResolver implements ImportResolver {
 
     @Override
     public List<String> list(String folder) throws IOException {
-        if (baseDir == null || !Files.isDirectory(baseDir.resolve(folder))) {
+        if (!Files.isDirectory(root.resolve(folder))) {
             return List.of();
         }
-        try (Stream<Path> files = Files.list(baseDir.resolve(folder))) {
+        try (Stream<Path> files = Files.list(root.resolve(folder))) {
             return files.filter(Files::isRegularFile).map(file -> file.getFileName().toString()).toList();
         }
     }

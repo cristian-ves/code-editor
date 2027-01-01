@@ -3,13 +3,14 @@ package com.cunoc.contactoalien.compiler.ir;
 import com.cunoc.contactoalien.compiler.ast.AstVisitor;
 import com.cunoc.contactoalien.compiler.ast.Node;
 import com.cunoc.contactoalien.compiler.ast.Node.*;
+import com.cunoc.contactoalien.compiler.semantic.ConstructorRules;
 import com.cunoc.contactoalien.compiler.semantic.SemanticAnalyzer;
 import com.cunoc.contactoalien.compiler.symbols.Symbol;
 import com.cunoc.contactoalien.compiler.syntax.Language;
-import com.cunoc.contactoalien.compiler.types.Signature;
+import com.cunoc.contactoalien.compiler.types.Method;
 import com.cunoc.contactoalien.compiler.types.Type;
 import com.cunoc.contactoalien.compiler.types.Type.ArrayType;
-import com.cunoc.contactoalien.compiler.types.Type.ClassType;
+import com.cunoc.contactoalien.compiler.types.ClassType;
 import com.cunoc.contactoalien.compiler.types.Type.StructType;
 import com.cunoc.contactoalien.compiler.types.TypeTable;
 import java.util.ArrayDeque;
@@ -26,6 +27,8 @@ import java.util.List;
 public class QuadrupleGenerator implements AstVisitor<String> {
 
     private static final String THIS = "this";
+    /** Written as one literal, because without the sign it is out of range. */
+    private static final String SMALLEST_ENTERO = String.valueOf(Integer.MIN_VALUE);
 
     private final SemanticAnalyzer analysis;
     private final Language language;
@@ -164,7 +167,12 @@ public class QuadrupleGenerator implements AstVisitor<String> {
 
     private Place place(Expr target) {
         if (target instanceof FieldAccess f) {
-            return new Place(Place.Kind.FIELD, f.target().accept(this), f.field(), typeOf(f));
+            String owner = f.target().accept(this);
+            if (f.target() instanceof Super) {
+                // A copy with the type of the superclass: the attribute may be hidden by one of this class.
+                owner = emitValue(typeOf(f.target()), "=", owner, "");
+            }
+            return new Place(Place.Kind.FIELD, owner, f.field(), typeOf(f));
         }
         if (target instanceof Index i) {
             List<String> parts = operands(List.of(i.target(), i.index()));
@@ -275,9 +283,8 @@ public class QuadrupleGenerator implements AstVisitor<String> {
         }
     }
 
-    /** First content of a variable declared without a value. */
-    private void initializeEmpty(String address, Type type) {
-        List<String> sizes = language == Language.ZETARIANO ? List.of() : ListShape.declared(type);
+    /** First content of a variable declared without a value; {@code sizes} is empty if it is not an array. */
+    private void initializeEmpty(String address, Type type, List<String> sizes) {
         if (type instanceof StructType) {
             emit("newstruct", nameOf(type), "", address);
         } else if (type instanceof ArrayType array && !sizes.isEmpty()) {
@@ -311,91 +318,83 @@ public class QuadrupleGenerator implements AstVisitor<String> {
 
     @Override
     public String visitFuncDecl(FuncDecl n) {
-        function(n.name(), n, List.of());
+        function(n.name(), n);
         return null;
     }
 
-    /** @param f the declaration, or null for the constructor of a class that declares none */
-    private void function(String name, FuncDecl f, List<VarDecl> initialized) {
+    private void startFunction(Type returns, FuncDecl f) {
         builder.startFunction();
-        currentReturn = f == null || f.returnType() == null ? Type.VACIO : typeOf(f.returnType());
+        currentReturn = returns;
         if (currentClass != null) {
             builder.parameter(THIS, currentClass);
         }
         if (f != null) {
             f.params().forEach(p -> builder.parameter(p.name(), typeOf(p.type())));
         }
-        for (VarDecl field : initialized) {
-            emit("set", field.init().accept(this), field.name(), THIS);
+    }
+
+    private void function(String name, FuncDecl f) {
+        startFunction(f.returnType() == null ? Type.VACIO : typeOf(f.returnType()), f);
+        statements(f.body());
+        builder.endFunction(name, language, currentReturn);
+    }
+
+    /**
+     * A constructor runs the one of the superclass, then the initial values of the attributes and then its body. One
+     * that starts with {@code this(...)} leaves the first two to the other constructor.
+     *
+     * @param f the declaration, or null for the constructor of a class that declares none
+     */
+    private void constructor(String name, FuncDecl f, List<VarDecl> initialized) {
+        startFunction(Type.VACIO, f);
+        Call explicit = f == null ? null : ConstructorRules.explicitCall(f);
+        if (explicit != null) {
+            explicit.accept(this);
+        } else if (currentClass.superclass() != null) {
+            construct(currentClass.superclass(), ConstructorRules.withoutParameters(currentClass.superclass()), List.of());
+        }
+        if (explicit == null || !explicit.name().equals(THIS)) {
+            for (VarDecl field : initialized) {
+                emit("set", valueFor(typeOf(field.type()), field.init()), field.name(), THIS);
+            }
         }
         if (f != null) {
-            statements(f.body());
+            statements(explicit == null ? f.body() : f.body().subList(1, f.body().size()));
         }
-        builder.endFunction(name, language, currentReturn);
+        builder.endFunction(name, language, Type.VACIO);
     }
 
     @Override
     public String visitClassDecl(ClassDecl n) {
         currentClass = (ClassType) analysis.types().lookup(n.name()).orElseThrow();
+        builder.addClass(currentClass);
         List<VarDecl> initialized = new ArrayList<>();
         for (Member m : n.members()) {
             if (m.decl() instanceof VarDecl field && field.init() != null) {
                 initialized.add(field);
             }
         }
-        if (currentClass.constructors().isEmpty() && !initialized.isEmpty()) {
-            function(constructorName(currentClass, null), null, initialized);
+        if (currentClass.constructors().isEmpty() && currentClass.needsConstruction()) {
+            constructor(defaultConstructor(currentClass), null, initialized);
         }
         for (Member m : n.members()) {
-            if (m.decl() instanceof FuncDecl f) {
-                boolean constructor = m.kind() == Member.Kind.CONSTRUCTOR;
-                int overloads = constructor ? currentClass.constructors().size()
-                        : currentClass.overloads(f.name()).size();
-                String name = n.name() + "." + f.name() + (overloads > 1 ? describeParams(f) : "");
-                function(name, f, constructor ? initialized : List.of());
+            if (m.decl() instanceof FuncDecl f && m.kind() == Member.Kind.CONSTRUCTOR) {
+                constructor(analysis.methodOf(f).functionName(), f, initialized);
+            } else if (m.decl() instanceof FuncDecl f) {
+                function(analysis.methodOf(f).functionName(), f);
             }
         }
         currentClass = null;
         return null;
     }
 
-    private static String describeParams(FuncDecl f) {
-        return "(" + String.join(", ", f.params().stream().map(p -> p.type().toString()).toList()) + ")";
-    }
-
-    private static String describeParams(Signature signature) {
-        return "(" + String.join(", ", signature.params().stream().map(TypeTable::zetarianoName).toList()) + ")";
-    }
-
-    /** Suffix that tells the chosen constructor apart when the class has several. */
-    private static String constructorSuffix(ClassType type, Signature chosen) {
-        return chosen != null && type.constructors().size() > 1 ? describeParams(chosen) : "";
-    }
-
-    private static String constructorName(ClassType type, Signature chosen) {
-        return type.name() + "." + type.name() + constructorSuffix(type, chosen);
-    }
-
-    /** Name of a method as it was generated: with the class that declares it, not the class of the object. */
-    private static String methodName(Type type, String name, Signature chosen) {
-        if (!(type instanceof ClassType start)) {
-            return name;
-        }
-        for (ClassType c = start; c != null; c = c.superclass()) {
-            if (c.external()) {
-                return c.name() + "." + name;
-            }
-            for (Signature signature : c.overloads(name)) {
-                if (signature == chosen) {
-                    return c.name() + "." + name + (c.overloads(name).size() > 1 ? describeParams(chosen) : "");
-                }
-            }
-        }
-        return start.name() + "." + name;
+    @Override
+    public String visitMember(Member n) {
+        return null;
     }
 
     @Override
-    public String visitMember(Member n) {
+    public String visitPackageDecl(PackageDecl n) {
         return null;
     }
 
@@ -422,12 +421,17 @@ public class QuadrupleGenerator implements AstVisitor<String> {
     @Override
     public String visitVarDecl(VarDecl n) {
         Type type = declaredType(n);
+        List<String> sizes = sizesOf(n, type);
         if (n.init() == null || namesType(n)) {
-            initializeEmpty(builder.variable(n.name(), type), type);
+            initializeEmpty(builder.variable(n.name(), type), type, sizes);
         } else if (n.init() instanceof ListLiteral list) {
             List<String> values = valuesOf(list, type);
             String name = builder.variable(n.name(), type);
-            reserve(name, type, list);
+            if (sizes.isEmpty()) {
+                reserve(name, type, list);
+            } else {
+                emit("newarr", nameOf(((ArrayType) type).base()), String.join(",", sizes), name);
+            }
             store(name, type, list, values.iterator());
         } else {
             // The value is evaluated first: it may use another variable with the same name.
@@ -437,16 +441,25 @@ public class QuadrupleGenerator implements AstVisitor<String> {
         return null;
     }
 
+    /** Sizes written in the declaration: a number when it is constant and, if not, the address of its value. */
+    private List<String> sizesOf(VarDecl n, Type type) {
+        List<String> sizes = new ArrayList<>();
+        if (!n.sizes().isEmpty()) {
+            List<Integer> known = ((ArrayType) type).sizes();
+            List<String> computed = known.contains(ArrayType.UNKNOWN_SIZE) ? operands(n.sizes()) : List.of();
+            for (int i = 0; i < n.sizes().size(); i++) {
+                sizes.add(known.get(i) != ArrayType.UNKNOWN_SIZE ? String.valueOf(known.get(i)) : computed.get(i));
+            }
+        }
+        return sizes;
+    }
+
     private Type declaredType(VarDecl n) {
         if (n.type() == null) {
             return namesType(n) ? analysis.types().lookup(((Var) n.init()).name()).orElseThrow() : typeOf(n.init());
         }
         Type type = typeOf(n.type());
-        if (n.sizes().isEmpty()) {
-            return type;
-        }
-        Type base = type instanceof ArrayType array ? array.base() : type;
-        return new ArrayType(base, n.type().dimensions() + n.sizes().size()).withSizes(n.sizes());
+        return n.sizes().isEmpty() ? type : analysis.typeOf(n);
     }
 
     /** Pig {@code esto x : Persona}: the name of a struct or class is parsed as the value, but there is none. */
@@ -658,6 +671,9 @@ public class QuadrupleGenerator implements AstVisitor<String> {
             return step(n, true);
         }
         String operand = n.operand().accept(this);
+        if (n.op() == Unary.Op.NEGATIVO && operand.equals(SMALLEST_ENTERO.substring(1))) {
+            return SMALLEST_ENTERO;
+        }
         return switch (n.op()) {
             case NEGATIVO -> emitValue(typeOf(n), "neg", operand, "");
             case NO -> emitValue(Type.BOOL, "!", operand, "");
@@ -718,9 +734,22 @@ public class QuadrupleGenerator implements AstVisitor<String> {
 
     /** Emits the parameters and the call; a vacio call leaves no result. */
     private String call(String name, List<String> args, Expr n) {
+        return call("call", name, args, n);
+    }
+
+    /**
+     * A call to a method runs the one of the class of the object ({@code callv}), except when it is private or called
+     * with {@code super}.
+     */
+    private String callMethod(Method chosen, String name, List<String> args, Expr n, boolean onSuper) {
+        boolean virtual = chosen != null && !onSuper && MethodTables.isVirtual(chosen);
+        return call(virtual ? "callv" : "call", functionName(chosen, name), args, n);
+    }
+
+    private String call(String op, String name, List<String> args, Expr n) {
         args.forEach(arg -> emit("param", arg, "", ""));
         String result = typeOf(n) == Type.VACIO ? "" : builder.temporary(typeOf(n));
-        emit("call", name, String.valueOf(args.size()), result);
+        emit(op, name, String.valueOf(args.size()), result);
         return result;
     }
 
@@ -730,33 +759,57 @@ public class QuadrupleGenerator implements AstVisitor<String> {
         return all;
     }
 
+    /** Name of the function that a call runs, or {@code name} if its class is unknown. */
+    private static String functionName(Method chosen, String name) {
+        return chosen == null ? name : chosen.functionName();
+    }
+
     @Override
     public String visitCall(Call n) {
-        Signature chosen = analysis.signatureOf(n);
+        Method chosen = analysis.methodOf(n);
         List<String> args = operands(n.args());
         if (currentClass == null) {
             return call(n.name(), args, n);
         }
         if (n.name().equals("super") || n.name().equals(THIS)) {
-            ClassType built = n.name().equals("super") ? currentClass.superclass() : currentClass;
-            return call(constructorName(built, chosen), withThis(args), n);
+            construct(n.name().equals("super") ? currentClass.superclass() : currentClass, chosen, args);
+            return "";
         }
-        return call(methodName(currentClass, n.name(), chosen), withThis(args), n);
+        return callMethod(chosen, n.name(), withThis(args), n, false);
+    }
+
+    /** Runs a constructor of {@code built} on the current object; nothing is emitted when there is nothing to run. */
+    private void construct(ClassType built, Method chosen, List<String> args) {
+        if (chosen == null && !built.needsConstruction()) {
+            return;
+        }
+        List<String> all = withThis(args);
+        all.forEach(arg -> emit("param", arg, "", ""));
+        emit("call", chosen == null ? defaultConstructor(built) : chosen.functionName(), String.valueOf(all.size()), "");
+    }
+
+    private static String defaultConstructor(ClassType type) {
+        return type.qualifiedName() + "." + type.name();
     }
 
     @Override
     public String visitMethodCall(MethodCall n) {
         List<Expr> all = new ArrayList<>(List.of(n.target()));
         all.addAll(n.args());
-        return call(methodName(analysis.typeOf(n.target()), n.name(), analysis.signatureOf(n)), operands(all), n);
+        return callMethod(analysis.methodOf(n), n.name(), operands(all), n, n.target() instanceof Super);
     }
 
+    /** The class is followed by the types of the parameters when it has several constructors. */
     @Override
     public String visitNew(New n) {
         List<String> args = operands(n.args());
         args.forEach(arg -> emit("param", arg, "", ""));
-        String suffix = analysis.typeOf(n) instanceof ClassType c ? constructorSuffix(c, analysis.signatureOf(n)) : "";
-        return emitValue(typeOf(n), "new", n.className() + suffix, String.valueOf(args.size()));
+        String created = typeOf(n) instanceof ClassType c ? c.qualifiedName() : n.className();
+        Method chosen = analysis.methodOf(n);
+        if (chosen != null && chosen.owner().constructors().size() > 1) {
+            created += chosen.describe().substring(chosen.name().length());
+        }
+        return emitValue(typeOf(n), "new", created, String.valueOf(args.size()));
     }
 
     @Override

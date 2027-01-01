@@ -92,6 +92,10 @@ public class ZetarianoAstBuilder extends ZetarianoParserBaseVisitor<Node> {
     @Override
     public Node visitClassDeclaration(ClassDeclarationContext ctx) {
         List<Decl> declarations = new ArrayList<>();
+        if (ctx.packageDecl() != null) {
+            Token t = ctx.packageDecl().getStart();
+            declarations.add(new PackageDecl(ctx.packageDecl().qualifiedName().getText(), line(t), col(t)));
+        }
         for (ImportDeclContext i : ctx.importDecl()) {
             String name = i.qualifiedName().getText() + (i.STAR() != null ? ".*" : "");
             Token t = i.getStart();
@@ -110,7 +114,8 @@ public class ZetarianoAstBuilder extends ZetarianoParserBaseVisitor<Node> {
     @Override
     public Node visitFieldDeclaration(FieldDeclarationContext ctx) {
         Token name = ctx.IDENTIFIER().getSymbol();
-        VarDecl field = new VarDecl(typeRef(ctx.type()), name.getText(), List.of(), null, line(name), col(name));
+        VarDecl field = new VarDecl(typeRef(ctx.type()), name.getText(), List.of(), expr(ctx.variableInitializer()),
+                line(name), col(name));
         return new Member(Member.Kind.ATRIBUTO, visibility(ctx.visibilityModifier()), false, field,
                 line(name), col(name));
     }

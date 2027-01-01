@@ -20,7 +20,8 @@ public final class Literals {
         if (text.startsWith("'")) {
             return Type.CARACTER;
         }
-        if (!text.isEmpty() && Character.isDigit(text.charAt(0))) {
+        String digits = text.startsWith("-") ? text.substring(1) : text;
+        if (!digits.isEmpty() && Character.isDigit(digits.charAt(0))) {
             return text.contains(".") ? Type.FLOTANTE : Type.ENTERO;
         }
         if (isTrue(text) || FALSE_WORDS.contains(text)) {

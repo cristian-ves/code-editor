@@ -4,6 +4,8 @@ import com.cunoc.contactoalien.compiler.ir.FrameLayout;
 import com.cunoc.contactoalien.compiler.ir.IrFunction;
 import com.cunoc.contactoalien.compiler.ir.Literals;
 import com.cunoc.contactoalien.compiler.syntax.Language;
+import com.cunoc.contactoalien.compiler.layout.RowViews;
+import com.cunoc.contactoalien.compiler.layout.UnsupportedCodeException;
 import com.cunoc.contactoalien.compiler.types.Type;
 import java.math.BigInteger;
 import java.util.List;
@@ -117,11 +119,11 @@ final class FunctionContext {
     private String constant(String literal) {
         Type type = Literals.typeOf(literal);
         if (type == Type.ENTERO) {
-            BigInteger value = new BigInteger(literal);
-            return value.bitLength() < Integer.SIZE ? value.toString() : value + ".0f";
+            // Without leading zeros, which would make it octal.
+            return new BigInteger(literal).toString();
         }
         if (type == Type.FLOTANTE) {
-            return literal + "f";
+            return literal;
         }
         if (type == Type.BOOL) {
             return Literals.isTrue(literal) ? "1" : "0";

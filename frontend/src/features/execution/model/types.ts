@@ -12,14 +12,31 @@ export interface CompileRequest {
   readonly files: readonly SourceFile[]
 }
 
+/** What a program can be executed as: C compiled with gcc, or RISC-V in the RARS simulator. */
+export type RunTarget = 'c' | 'riscv'
+
+export const TARGETS: Readonly<Record<RunTarget, { label: string; extension: string }>> = {
+  c: { label: 'C', extension: '.c' },
+  riscv: { label: 'RISC-V', extension: '.s' },
+}
+
 export interface RunRequest extends CompileRequest {
   /** What the program reads, one value per line. */
   readonly input: string
+  readonly target: RunTarget
 }
 
 /** Result of POST /api/run. */
 export interface RunResponse {
-  readonly status: 'ok' | 'library' | 'compile_error' | 'gcc_error' | 'runtime_error' | 'timeout' | 'output_limit'
+  readonly status:
+    | 'ok'
+    | 'library'
+    | 'compile_error'
+    | 'gcc_error'
+    | 'rars_error'
+    | 'runtime_error'
+    | 'timeout'
+    | 'output_limit'
   /** What the program printed, even if it was stopped. */
   readonly output: string
   /** Explanation for the user; empty when status is ok. */
@@ -72,7 +89,8 @@ export interface QuadrupleRow {
 
 /**
  * ast, astDot, symbols and types are null after lexical or syntax errors. astDot is the tree in Graphviz DOT.
- * quadruples and cCode are empty after any error. cMessage tells why a file without errors has no C code.
+ * quadruples and cCode are empty after any error. cMessage tells why a file without errors has no C code;
+ * riscvCode and riscvMessage are the same for RISC-V.
  */
 export interface CompileResponse {
   readonly language: string
@@ -85,9 +103,18 @@ export interface CompileResponse {
   readonly quadruples: readonly QuadrupleRow[]
   readonly cCode: string
   readonly cMessage: string
+  readonly riscvCode: string
+  readonly riscvMessage: string
 }
 
-export type ResultTab = 'ast' | 'symbols' | 'types' | 'quadruples' | 'c' | 'console' | 'errors'
+/** The code of a target or, when it is empty, the message that tells why. */
+export function generatedCode(result: CompileResponse, target: RunTarget): { code: string; message: string } {
+  return target === 'c'
+    ? { code: result.cCode, message: result.cMessage }
+    : { code: result.riscvCode, message: result.riscvMessage }
+}
+
+export type ResultTab = 'ast' | 'symbols' | 'types' | 'quadruples' | RunTarget | 'console' | 'errors'
 
 /** Errors of one file: from the last run, or from the validation that runs while the user types. */
 export interface LiveErrors {

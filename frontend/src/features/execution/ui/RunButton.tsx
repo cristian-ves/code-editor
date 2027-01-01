@@ -2,6 +2,7 @@ import Button from '@mui/material/Button'
 import Tooltip from '@mui/material/Tooltip'
 import { Play } from 'lucide-react'
 import { MSG } from '../messages'
+import { TARGETS } from '../model/types'
 import { useExecution } from '../state/executionContext'
 
 /** Main action of the top bar. fileName is the runnable file that is selected, or null when there is none. */
@@ -9,7 +10,7 @@ export function RunButton({ fileName, onRun }: { fileName: string | null; onRun:
   const { state } = useExecution()
   const running = state.status === 'running'
   return (
-    <Tooltip title={fileName ? MSG.runTip(fileName) : MSG.runDisabled} placement="bottom">
+    <Tooltip title={fileName ? MSG.runTip(fileName, TARGETS[state.target].label) : MSG.runDisabled} placement="bottom">
       <span>
         <Button
           variant="contained"

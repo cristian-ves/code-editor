@@ -4,9 +4,10 @@ import { MSG } from '../features/files/messages'
 import { languageOf } from '../features/files/model/language'
 import { findNode, pathOf } from '../features/files/model/tree'
 import { useFiles } from '../features/files/state/filesContext'
+import { SaveButtons } from '../features/files/ui/SaveButtons'
 import { useRunSelected } from './useRunSelected'
 
-/** Brand, the path of the selected file or folder, and the run button. */
+/** Brand, the path of the selected file or folder, and the save and run buttons. */
 export function TopBar() {
   const { state } = useFiles()
   const node = state.selectedId === null ? null : findNode(state.nodes, state.selectedId)
@@ -33,6 +34,7 @@ export function TopBar() {
         </div>
       )}
       <span className="sp" />
+      <SaveButtons />
       <RunButton fileName={fileName} onRun={run} />
     </header>
   )

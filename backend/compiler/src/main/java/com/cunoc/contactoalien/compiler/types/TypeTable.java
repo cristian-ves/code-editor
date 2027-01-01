@@ -4,7 +4,6 @@ import com.cunoc.contactoalien.compiler.ast.Node.Binary;
 import com.cunoc.contactoalien.compiler.ast.Node.Unary;
 import com.cunoc.contactoalien.compiler.common.TextTable;
 import com.cunoc.contactoalien.compiler.types.Type.ArrayType;
-import com.cunoc.contactoalien.compiler.types.Type.ClassType;
 import com.cunoc.contactoalien.compiler.types.Type.StructType;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -15,30 +14,25 @@ import java.util.Optional;
 /**
  * Known types (primitives, structs and classes) and the result type of every operator, for the three languages.
  * The type names of each language point to the same internal type ({@code entero} = {@code int} = {@code numerus}).
- *  
- * <p>PENDIENTE: the operator and assignment rules below are provisional and must be checked against the
- * project statement (enunciado):
- * <ul>
- *   <li>arithmetic: entero op entero = entero; with a flotante = flotante; cadena + anything = cadena;</li>
- *   <li>relational (&lt;, &gt;, &lt;=, &gt;=) between numbers = bool; == and != between equal types = bool;</li>
- *   <li>&amp;&amp;, || and ! only take bool and give bool;</li>
- *   <li>unary + and -, ++ and -- take a number and keep its type;</li>
- *   <li>== and != also accept null against a reference type (struct, class, array, cadena);</li>
- *   <li>assignment: same type, entero into flotante, null into a reference type, a subclass into its superclass;</li>
- *   <li>cast (Zetariano): only between entero, flotante and caracter;</li>
- *   <li>any other combination is an error.</li>
- * </ul>
  *
- * <p>PENDIENTE: these semantic rules (in {@code SemanticAnalyzer}) are provisional as well:
+ * <p>The basic types have a hierarchy: cadena &gt; flotante &gt; entero &gt; caracter &gt; bool. An arithmetic
+ * operation between two of them gives the highest one. Rules:
  * <ul>
- *   <li>default constructor: a class that declares no constructor only accepts {@code new C()} without arguments;</li>
- *   <li>partial initialization: a struct initializer { ... } may have fewer elements than the struct has fields
- *       (never more), and an array initializer fewer elements than its declared size;</li>
- *   <li>reading: a bare {@code leer()}, {@code readln()} or Pig {@code <<} can fill any primitive (entero, flotante,
- *       cadena, caracter, bool), but never an array, a struct or a class; inside an expression it is a cadena.</li>
+ *   <li>+ joins when one side is a cadena; the other arithmetic operators do not take a cadena;</li>
+ *   <li>&lt;, &gt;, &lt;=, &gt;=, == and != compare any two basic types other than cadena, and give bool;</li>
+ *   <li>== and != also take two values of the same type, two related classes, and null with a reference type;</li>
+ *   <li>&amp;&amp;, || and ! only take bool and give bool;</li>
+ *   <li>unary + and -, ++ and -- take an entero or a flotante and keep its type;</li>
+ *   <li>assignment: same type, caracter into entero, either of them into flotante, null into a reference type, a
+ *       subclass into its superclass;</li>
+ *   <li>cast (Zetariano): only between entero, flotante and caracter.</li>
  * </ul>
  */
 public class TypeTable {
+
+    /** Basic types from the lowest to the highest. */
+    private static final List<Type> HIERARCHY =
+            List.of(Type.BOOL, Type.CARACTER, Type.ENTERO, Type.FLOTANTE, Type.CADENA);
 
     /** Primitive type names in each language: Y, Zetariano, Pig Latin. */
     private static final Map<Type, List<String>> ALIASES = new LinkedHashMap<>();
@@ -75,9 +69,9 @@ public class TypeTable {
         return !aliases.containsKey(struct.name()) && types.putIfAbsent(struct.name(), struct) == null;
     }
 
-    /** Registers a class; false if the name is already taken. */
-    public boolean registerClass(ClassType type) {
-        return !aliases.containsKey(type.name()) && types.putIfAbsent(type.name(), type) == null;
+    /** Registers a class by the name that the file uses for it; false if the name is already taken. */
+    public boolean registerClass(String name, ClassType type) {
+        return !aliases.containsKey(name) && types.putIfAbsent(name, type) == null;
     }
 
     /** Looks up a type by its name in any of the three languages. */
@@ -96,18 +90,13 @@ public class TypeTable {
                 if (op == Binary.Op.SUMA && (left == Type.CADENA || right == Type.CADENA)) {
                     return Type.CADENA;
                 }
-                if (left.isNumeric() && right.isNumeric()) {
-                    return left == Type.ENTERO && right == Type.ENTERO ? Type.ENTERO : Type.FLOTANTE;
-                }
-                return Type.ERROR;
+                return isScalar(left) && isScalar(right) ? highest(left, right) : Type.ERROR;
             }
             case MENOR, MAYOR, MENOR_IGUAL, MAYOR_IGUAL -> {
-                return left.isNumeric() && right.isNumeric() ? Type.BOOL : Type.ERROR;
+                return isScalar(left) && isScalar(right) ? Type.BOOL : Type.ERROR;
             }
             case IGUAL, DIFERENTE -> {
-                boolean withNull = (left == Type.NULO && (right.isReference() || right == Type.NULO))
-                        || (right == Type.NULO && left.isReference());
-                return left.equals(right) || withNull ? Type.BOOL : Type.ERROR;
+                return areEqualityComparable(left, right) ? Type.BOOL : Type.ERROR;
             }
             case Y, O -> {
                 return left == Type.BOOL && right == Type.BOOL ? Type.BOOL : Type.ERROR;
@@ -116,6 +105,25 @@ public class TypeTable {
                 return Type.ERROR;
             }
         }
+    }
+
+    /** A basic type that is a number inside: every one but cadena. */
+    private static boolean isScalar(Type type) {
+        return type != Type.CADENA && HIERARCHY.contains(type);
+    }
+
+    private static Type highest(Type a, Type b) {
+        return HIERARCHY.indexOf(a) >= HIERARCHY.indexOf(b) ? a : b;
+    }
+
+    private static boolean areEqualityComparable(Type left, Type right) {
+        if (left == Type.NULO || right == Type.NULO) {
+            Type other = left == Type.NULO ? right : left;
+            return other == Type.NULO || other.isReference();
+        }
+        boolean related = left instanceof ClassType a && right instanceof ClassType b
+                && (a.isSubclassOf(b) || b.isSubclassOf(a));
+        return left.equals(right) || related || (isScalar(left) && isScalar(right));
     }
 
     /** Result of {@code op operand}, or {@link Type#ERROR} if the operation is not valid. */
@@ -134,13 +142,35 @@ public class TypeTable {
         if (target.isError() || value.isError()) {
             return true;
         }
-        if (target.equals(value) || (target == Type.FLOTANTE && value == Type.ENTERO)) {
+        if (target.equals(value) || widens(target, value)) {
             return true;
         }
         if (value == Type.NULO) {
             return target.isReference();
         }
-        return target instanceof ClassType base && value instanceof ClassType sub && sub.isSubclassOf(base);
+        return target instanceof ClassType base && value instanceof ClassType sub
+                && (sub.isSubclassOf(base) || sub.hasUnknownMembers() || base.external());
+    }
+
+    /** caracter → entero → flotante. */
+    private static boolean widens(Type target, Type value) {
+        return (target == Type.FLOTANTE && (value == Type.ENTERO || value == Type.CARACTER))
+                || (target == Type.ENTERO && value == Type.CARACTER);
+    }
+
+    /** How far a value is from the type of its target, to choose between overloads; 0 when they are equal. */
+    public static int conversionCost(Type target, Type value) {
+        if (target instanceof ClassType base && value instanceof ClassType sub) {
+            int steps = 0;
+            for (ClassType c = sub; c != null && !c.equals(base); c = c.superclass()) {
+                steps++;
+            }
+            return steps;
+        }
+        if (isScalar(target) && isScalar(value)) {
+            return HIERARCHY.indexOf(target) - HIERARCHY.indexOf(value);
+        }
+        return target.equals(value) ? 0 : 1;
     }
 
     /** Result of {@code (target) value}, or {@link Type#ERROR} if the conversion is not valid. */
@@ -187,17 +217,19 @@ public class TypeTable {
 
     private static String classDetail(ClassType c) {
         if (c.external()) {
-            return "externa (importada; miembros desconocidos)";
+            return "externa (no se pudo leer; miembros desconocidos)";
         }
         List<String> parts = new ArrayList<>();
+        if (!c.packageName().isEmpty()) {
+            parts.add("paquete " + c.packageName());
+        }
         if (c.superclass() != null) {
             parts.add("hereda de " + c.superclass().name());
         }
-        List<String> attributes = new ArrayList<>();
-        c.attributes().forEach((name, type) -> attributes.add(name + ": " + type.name()));
+        List<String> attributes = c.attributes().stream().map(a -> a.name() + ": " + a.type().name()).toList();
         parts.add("atributos: " + (attributes.isEmpty() ? "-" : String.join(", ", attributes)));
-        List<String> methods = new ArrayList<>();
-        c.methods().forEach((name, type) -> methods.add(name + "(): " + type.name()));
+        List<String> methods = c.methods().stream()
+                .map(m -> m.name() + "(): " + m.signature().returns().name()).distinct().toList();
         parts.add("métodos: " + (methods.isEmpty() ? "-" : String.join(", ", methods)));
         return String.join("; ", parts);
     }

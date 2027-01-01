@@ -139,7 +139,7 @@ public final class AstRenderer {
         @Override
         public View visitVarDecl(VarDecl n) {
             StringBuilder sizes = new StringBuilder();
-            n.sizes().forEach(s -> sizes.append('[').append(s).append(']'));
+            n.sizes().forEach(s -> sizes.append('[').append(s instanceof Literal l ? l.text() : "expresión").append(']'));
             String type = n.type() == null ? "(tipo inferido)" : n.type().toString();
             return node("Declaración: " + type + " " + n.name() + sizes + pos(n), n.init());
         }
@@ -278,6 +278,11 @@ public final class AstRenderer {
             label = label + " (" + n.visibility()
                     + (n.override() ? ", @Override" : "") + ")";
             return new View(label, decl.children());
+        }
+
+        @Override
+        public View visitPackageDecl(PackageDecl n) {
+            return leaf("Paquete: " + n.name() + pos(n));
         }
 
         @Override

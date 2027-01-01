@@ -6,6 +6,8 @@ import type { ImportedFile } from '../model/types'
 
 export interface PickedFiles {
   readonly files: ImportedFile[]
+  /** Paths of the folders, which may be empty. Only a .zip tells them. */
+  readonly folders: string[]
   /** Paths of files left out because their extension is not supported. */
   readonly ignored: string[]
 }
@@ -23,23 +25,26 @@ export async function readPickedFiles(picked: readonly File[]): Promise<PickedFi
     if (!languageOf(file.name)) ignored.push(path)
     else files.push({ path, content: await file.text() })
   }
-  return { files, ignored }
+  return { files, folders: [], ignored }
 }
 
 export async function readZip(zipFile: File): Promise<PickedFiles> {
   const zip = await JSZip.loadAsync(zipFile)
   const files: ImportedFile[] = []
+  const folders: string[] = []
   const ignored: string[] = []
   for (const entry of Object.values(zip.files)) {
-    if (entry.dir) continue
-    if (!languageOf(entry.name)) ignored.push(entry.name)
+    if (entry.dir) folders.push(entry.name)
+    else if (!languageOf(entry.name)) ignored.push(entry.name)
     else files.push({ path: entry.name, content: await entry.async('string') })
   }
-  return { files, ignored }
+  return { files, folders, ignored }
 }
 
-export async function buildZip(files: readonly ImportedFile[]): Promise<Blob> {
+/** @param emptyFolders paths of the folders that no file would bring with it */
+export async function buildZip(files: readonly ImportedFile[], emptyFolders: readonly string[]): Promise<Blob> {
   const zip = new JSZip()
+  for (const folder of emptyFolders) zip.folder(folder)
   for (const file of files) zip.file(file.path, file.content)
   return zip.generateAsync({ type: 'blob' })
 }

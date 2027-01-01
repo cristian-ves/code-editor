@@ -15,11 +15,11 @@ public final class ThreeAddressCode {
         StringBuilder out = new StringBuilder();
         for (Quadruple q : quadruples) {
             boolean indented = switch (q.op()) {
-                case "func", "endfunc", "label" -> false;
+                case "func", "endfunc", "class", "endclass", "label" -> false;
                 default -> true;
             };
             out.append(indented ? INDENT : "").append(instruction(q)).append('\n');
-            if (q.op().equals("endfunc")) {
+            if (q.op().equals("endfunc") || q.op().equals("endclass")) {
                 out.append('\n');
             }
         }
@@ -44,9 +44,12 @@ public final class ThreeAddressCode {
             case "label" -> result + ":";
             case "param", "print" -> q.op() + " " + a;
             case "call" -> (result.isEmpty() ? "" : result + " = ") + "call " + a + ", " + b;
+            case "callv" -> (result.isEmpty() ? "" : result + " = ") + "call virtual " + a + ", " + b;
+            case "class" -> "class " + a + ":";
+            case "method" -> a + ": " + b;
             case "return" -> a.isEmpty() ? "return" : "return " + a;
             case "func" -> "func " + a + ":";
-            case "endfunc" -> "end " + a;
+            case "endfunc", "endclass" -> "end " + a;
             case "read" -> result + " = read";
             case "new" -> result + " = new " + a + ", " + b;
             case "newarr" -> result + " = new " + a + "[" + b + "]";

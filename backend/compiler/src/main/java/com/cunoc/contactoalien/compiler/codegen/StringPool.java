@@ -6,7 +6,7 @@ import java.util.Map;
 
 /**
  * String literals of the program. Each one is stored once, when the program starts, so its address is a constant.
- * Position 0 of the heap is null and position 1 is the empty string.
+ * Position 0 of the heap is null and position 1 is the empty string; the method tables go next.
  */
 final class StringPool {
 
@@ -15,7 +15,14 @@ final class StringPool {
     static final int END = -1;
 
     private final Map<String, Integer> addresses = new LinkedHashMap<>();
-    private int next = EMPTY + 1;
+    /** Method tables, which go before the literals. */
+    private final MethodDispatch tables;
+    private int next;
+
+    StringPool(MethodDispatch tables) {
+        this.tables = tables;
+        this.next = tables.end();
+    }
 
     String addressOf(String content) {
         if (content.isEmpty()) {
@@ -34,6 +41,7 @@ final class StringPool {
     CFunction initializer() {
         CWriter out = new CWriter(0, 0);
         out.assign("heap[" + EMPTY + "]", String.valueOf(END));
+        tables.writeTables(out);
         addresses.forEach((content, address) -> {
             int position = address;
             for (byte b : bytes(content)) {

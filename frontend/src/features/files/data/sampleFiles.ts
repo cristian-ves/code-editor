@@ -1,7 +1,7 @@
 import type { ImportedFile } from '../model/types'
 
 // Workspace shown the first time: the demos of the three languages (valid and with errors), the models that
-// pig/demo.pig imports, and y/demo-vivo.y, a short valid program to change while the editor validates it.
+// demo.pig imports, and y/demo-vivo.y, a short valid program to change while the editor validates it.
 export const SAMPLE_FILES: readonly ImportedFile[] = [
   {
     path: 'y/demo.y',
@@ -120,7 +120,24 @@ definir principal():
 `,
   },
   {
-    path: 'zetariano/demo.z',
+    path: 'escuela/base/Ser.z',
+    content: `package escuela.base;
+
+public class Ser {
+  protected boolean activo;
+
+  public Ser() {
+    activo = true;
+  }
+
+  public String toString() {
+    return "ser";
+  }
+}
+`,
+  },
+  {
+    path: 'escuela/modelos/Estudiante.z',
     content: `package escuela.modelos;
 import escuela.base.Ser;
 
@@ -185,7 +202,7 @@ public class Estudiante extends Ser {
 `,
   },
   {
-    path: 'zetariano/demo-errores.z',
+    path: 'Cuenta.z',
     content: `public class Cuenta {
   private int saldo;
   private int saldo;
@@ -227,7 +244,7 @@ public class Estudiante extends Ser {
 `,
   },
   {
-    path: 'pig/demo.pig',
+    path: 'demo.pig',
     content: `import modelos.Persona.z
 import modelos.Profesor.z
 import modelos.tipos.y
@@ -268,7 +285,7 @@ FINIS;
 `,
   },
   {
-    path: 'pig/demo-errores.pig',
+    path: 'demo-errores.pig',
     content: `import modelos.Persona.z
 import modelos.NoExiste.z
 import modelos.tipos.y
@@ -298,7 +315,7 @@ FINIS;
 `,
   },
   {
-    path: 'pig/modelos/Persona.z',
+    path: 'modelos/Persona.z',
     content: `package modelos;
 
 public class Persona {
@@ -321,7 +338,7 @@ public class Persona {
 `,
   },
   {
-    path: 'pig/modelos/Profesor.z',
+    path: 'modelos/Profesor.z',
     content: `package modelos;
 import modelos.Persona;
 
@@ -340,7 +357,7 @@ public class Profesor extends Persona {
 `,
   },
   {
-    path: 'pig/modelos/tipos.y',
+    path: 'modelos/tipos.y',
     content: `%estructuras
 estructura Direccion:
     cadena calle

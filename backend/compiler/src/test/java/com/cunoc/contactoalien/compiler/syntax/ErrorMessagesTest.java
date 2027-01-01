@@ -62,9 +62,9 @@ class ErrorMessagesTest {
 
     @Test
     void noViableAlternative() {
-        List<CompilerError> errors = errors("public class A {\n  int a = 1;\n}\n", Language.ZETARIANO);
+        List<CompilerError> errors = errors("public class A {\n  int a + 1;\n}\n", Language.ZETARIANO);
         assertEquals(List.of(new CompilerError(Phase.SINTACTICO,
-                "No se reconoce la instrucción en '=' (ninguna alternativa viable)", 2, 9)), errors);
+                "No se reconoce la instrucción en '+' (ninguna alternativa viable)", 2, 9)), errors);
     }
 
     @Test

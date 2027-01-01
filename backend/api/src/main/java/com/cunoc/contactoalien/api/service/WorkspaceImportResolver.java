@@ -5,39 +5,27 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** Resolves imports against the files sent in the request, relative to the folder of the entry file. */
+/** Finds the files of a request by their path from the root of the workspace, which is the root of the project. */
 final class WorkspaceImportResolver implements ImportResolver {
 
     private final Map<String, String> files;
-    private final String baseDir;
 
-    /**
-     * @param files   content by normalized path
-     * @param entry   normalized path of the compiled file
-     */
-    WorkspaceImportResolver(Map<String, String> files, String entry) {
+    /** @param files content by normalized path */
+    WorkspaceImportResolver(Map<String, String> files) {
         this.files = files;
-        int slash = entry.lastIndexOf('/');
-        this.baseDir = slash < 0 ? "" : entry.substring(0, slash + 1);
     }
 
     @Override
-    public Optional<String> resolve(String relativePath) {
-        return Optional.ofNullable(files.get(pathOf(relativePath)));
+    public Optional<String> resolve(String path) {
+        return Optional.ofNullable(files.get(path));
     }
 
     @Override
     public List<String> list(String folder) {
-        String prefix = pathOf(folder) + "/";
+        String prefix = folder.isEmpty() ? "" : folder + "/";
         return files.keySet().stream()
                 .filter(path -> path.startsWith(prefix) && path.indexOf('/', prefix.length()) < 0)
                 .map(path -> path.substring(prefix.length()))
                 .toList();
-    }
-
-    /** Path from the root of the workspace, as the client knows the file. */
-    @Override
-    public String pathOf(String relativePath) {
-        return baseDir + relativePath;
     }
 }

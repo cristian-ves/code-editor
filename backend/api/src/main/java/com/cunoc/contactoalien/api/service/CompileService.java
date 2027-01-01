@@ -19,7 +19,7 @@ public class CompileService {
         this.compiler = compiler;
     }
 
-    /** Full result: errors, AST (as a tree and as DOT), the symbol and type tables, the quadruples and the C code. */
+    /** Full result: errors, AST (as a tree and as DOT), the symbol and type tables, the quadruples and the code. */
     public CompileResponse compile(CompileRequest request) {
         Compilation compilation = run(request);
         return mapper.toResponse(compilation.language(), compilation.result());

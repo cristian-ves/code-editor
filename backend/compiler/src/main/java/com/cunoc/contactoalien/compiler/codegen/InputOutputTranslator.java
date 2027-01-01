@@ -1,6 +1,7 @@
 package com.cunoc.contactoalien.compiler.codegen;
 
 import com.cunoc.contactoalien.compiler.ir.Quadruple;
+import com.cunoc.contactoalien.compiler.layout.ValueWords;
 import com.cunoc.contactoalien.compiler.types.Type;
 
 /** Printing and reading, by the type of the value. Each read takes one line of the input. */
@@ -36,11 +37,11 @@ final class InputOutputTranslator implements QuadrupleTranslator {
     private static String readBool(FunctionContext f) {
         String line = f.calls().get("native_read_line");
         String result = f.calls().get("native_compare_strings", line,
-                f.strings().addressOf(ValueText.trueWord(f.language())));
+                f.strings().addressOf(ValueWords.trueWord(f.language())));
         String end = f.out().newLabel();
         f.out().jumpIf(result + " == 1", end);
         String isFalse = f.calls().get("native_compare_strings", line,
-                f.strings().addressOf(ValueText.falseWord(f.language())));
+                f.strings().addressOf(ValueWords.falseWord(f.language())));
         f.require(isFalse + " == 1", "native_error_input");
         f.out().label(end);
         return result;

@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { ToastData } from '../../../shared/ui/Toast'
-import type { CompileError, CompileResponse, LiveErrors, ResultTab, RunResponse, SourceFile } from '../model/types'
+import type { CompileError, CompileResponse, LiveErrors, ResultTab, RunResponse, RunTarget, SourceFile } from '../model/types'
 
 export interface ExecutionState {
   readonly status: 'idle' | 'running' | 'done'
@@ -9,6 +9,10 @@ export interface ExecutionState {
   readonly result: CompileResponse | null
   /** What the program printed in the last run; null while it runs or when it could not run. */
   readonly execution: RunResponse | null
+  /** What the last execution ran: C or RISC-V. */
+  readonly executedIn: RunTarget
+  /** What the next run will execute. */
+  readonly target: RunTarget
   /** What the program will read, one value per line. */
   readonly input: string
   /** The newest errors known: those of the last run, replaced by each validation while typing. */
@@ -23,6 +27,7 @@ export interface ExecutionActions {
   /** Asks only for the errors of entry; a newer call cancels the one still on its way. */
   validate(entry: string, files: readonly SourceFile[]): Promise<void>
   setInput(input: string): void
+  setTarget(target: RunTarget): void
   showTab(tab: ResultTab): void
   dismissToast(): void
 }
